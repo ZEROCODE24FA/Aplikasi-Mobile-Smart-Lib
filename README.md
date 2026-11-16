@@ -51,5 +51,4 @@ npm run build
 ## Catatan konfigurasi
 
 - Jangan commit `.env` atau memasukkan password dan secret asli ke Git. Gunakan `.env.example` sebagai template.
-- File konfigurasi di `.figma/` dipakai oleh Figma Make dan sebagian diperlukan saat build, jadi jangan hapus.
-- `AGENTS.md` dan `CLAUDE.md` berisi petunjuk untuk coding agent; keduanya tidak diperlukan untuk menjalankan aplikasi.
+- File konfigurasi di `.figma/` dipakai oleh Figma Make dan sebagian diperlukan saat build.
