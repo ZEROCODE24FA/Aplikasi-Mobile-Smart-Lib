@@ -1,8 +1,13 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 type IconName = "search" | "bell" | "arrow" | "chevron" | "bookmark" | "headphones" | "book" | "menu" | "close" | "sparkle" | "chat" | "instagram" | "facebook" | "mail" | "lock" | "user" | "eye" | "card" | "logout"
 
-function Icon({ name, size = 20 }: { name: IconName size?: number }) {
+interface IconProps {
+  name: IconName
+  size?: number
+}
+
+function Icon({ name, size = 20 }: IconProps) {
   const paths: Record<IconName, React.ReactNode> = {
     search: (
       <>
@@ -174,6 +179,21 @@ const shelf = [
   { ...covers[4], progress: 91, due: "Jatuh tempo besok", color: "#E0533C" },
 ]
 
+type CatalogBook = {
+  id: number
+  title: string
+  author: string
+  className: string
+  genre: string
+  rating: string
+  type: string
+  action: string
+}
+
+type AuthResponse = {
+  token: string
+}
+
 function BookCover({
   book,
   small = false,
@@ -184,7 +204,7 @@ function BookCover({
   return (
     <div
       className={`book-cover ${book.className} ${small ? "small" : ""}`}
-      aria-label={`${book.title.replaceAll("\n", " ")} oleh ${book.author}`}
+      aria-label={`${book.title.replace(/\n/g, " ")} oleh ${book.author}`}
     >
       <div className="cover-grain" />
       <span className="cover-author">{book.author}</span>
@@ -207,10 +227,48 @@ function AuthView({
 }: {
   mode: "login" | "register"
   onChange: (view: View) => void
-  onSuccess: () => void
+  onSuccess: (auth: AuthResponse) => void
 }) {
   const [showPassword, setShowPassword] = useState(false)
+  const [error, setError] = useState("")
+  const [submitting, setSubmitting] = useState(false)
   const isRegister = mode === "register"
+
+  async function submitAuth(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError("")
+    setSubmitting(true)
+
+    const formData = new FormData(event.currentTarget)
+    const payload = Object.fromEntries(formData.entries())
+
+    try {
+      const response = await fetch(`/api/auth/${mode}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(result.message || "Autentikasi gagal.")
+      }
+
+      if (typeof result?.token !== "string") {
+        throw new Error("Respons autentikasi dari server tidak valid.")
+      }
+
+      onSuccess({ token: result.token })
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Tidak dapat menghubungi server.",
+      )
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   return (
     <main className="auth-page">
@@ -269,13 +327,7 @@ function AuthView({
               ? "Akun perpustakaan gratismu siap hanya dalam satu menit."
               : "Masukkan data untuk mengakses perpustakaan pribadimu."}
           </p>
-          <form
-            className="auth-form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              onSuccess()
-            }}
-          >
+          <form className="auth-form" onSubmit={submitAuth}>
             {isRegister && (
               <div className="auth-field-row">
                 <label>
@@ -284,6 +336,7 @@ function AuthView({
                     <Icon name="user" size={17} />
                     <input
                       required
+                      name="firstName"
                       placeholder="Alex"
                       autoComplete="given-name"
                     />
@@ -294,6 +347,7 @@ function AuthView({
                   <div>
                     <input
                       required
+                      name="lastName"
                       placeholder="Morgan"
                       autoComplete="family-name"
                     />
@@ -308,6 +362,7 @@ function AuthView({
                 <input
                   required
                   type="email"
+                  name="email"
                   placeholder="alex@example.com"
                   autoComplete="email"
                 />
@@ -320,7 +375,7 @@ function AuthView({
                 </span>
                 <div>
                   <Icon name="card" size={17} />
-                  <input placeholder="SL–UNS–0000" />
+                  <input name="libraryCard" placeholder="SL–UNS–0000" />
                 </div>
               </label>
             )}
@@ -331,6 +386,7 @@ function AuthView({
                 <input
                   required
                   minLength={6}
+                  name="password"
                   type={showPassword ? "text" : "password"}
                   placeholder={
                     isRegister ? "Minimal 6 karakter" : "Kata sandimu"
@@ -357,18 +413,20 @@ function AuthView({
               </label>
               {!isRegister && <button type="button">Lupa kata sandi?</button>}
             </div>
-            <button className="auth-submit" type="submit">
-              {isRegister ? "Buat akun saya" : "Masuk ke SmartLib UNS"}
+            {error && (
+              <p className="auth-error" role="alert">
+                {error}
+              </p>
+            )}
+            <button className="auth-submit" type="submit" disabled={submitting}>
+              {submitting
+                ? "Memproses..."
+                : isRegister
+                  ? "Buat akun saya"
+                  : "Masuk ke SmartLib UNS"}
               <Icon name="arrow" size={18} />
             </button>
           </form>
-          <div className="auth-divider">
-            <span>atau</span>
-          </div>
-          <button className="card-login" onClick={onSuccess}>
-            <Icon name="card" size={18} />
-            Lanjutkan dengan kartu perpustakaan
-          </button>
           <p className="auth-switch">
             {isRegister ? "Sudah menjadi anggota?" : "Baru di SmartLib UNS?"}{" "}
             <button onClick={() => onChange(isRegister ? "login" : "register")}>
@@ -471,7 +529,7 @@ function Dashboard({
                   <BookCover book={book} small />
                   <div className="loan-copy">
                     <span>{book.type}</span>
-                    <h3>{book.title.replaceAll("\n", " ")}</h3>
+                    <h3>{book.title.replace(/\n/g, " ")}</h3>
                     <p>{book.author}</p>
                     <div className="progress-meta">
                       <span>{book.progress}% selesai</span>
@@ -532,12 +590,50 @@ export default function App() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [toast, setToast] = useState("")
   const [view, setView] = useState<View>("home")
-  const [signedIn, setSignedIn] = useState(false)
+  const [authToken, setAuthToken] = useState(
+    () => sessionStorage.getItem("smartlib-token") || "",
+  )
+  const signedIn = Boolean(authToken)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [books, setBooks] = useState<CatalogBook[]>([])
+  const [booksLoading, setBooksLoading] = useState(true)
+  const [booksError, setBooksError] = useState("")
+
+  useEffect(() => {
+    let active = true
+
+    async function loadBooks() {
+      try {
+        const response = await fetch("/api/books")
+        const result = await response.json()
+
+        if (!response.ok) {
+          throw new Error(result.message || "Katalog tidak dapat dimuat.")
+        }
+
+        if (active) setBooks(result.books)
+      } catch (requestError) {
+        if (active) {
+          setBooksError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Tidak dapat menghubungi server.",
+          )
+        }
+      } finally {
+        if (active) setBooksLoading(false)
+      }
+    }
+
+    void loadBooks()
+    return () => {
+      active = false
+    }
+  }, [])
 
   const filtered = useMemo(
     () =>
-      covers.filter((book) => {
+      books.filter((book) => {
         const genreMatch = activeGenre === "Semua" || book.genre === activeGenre
         const formatMatch = digital ? book.type !== "Fisik" : true
         const term = query.toLowerCase()
@@ -548,11 +644,11 @@ export default function App() {
             .includes(term)
         return genreMatch && formatMatch && searchMatch
       }),
-    [activeGenre, digital, query],
+    [activeGenre, books, digital, query],
   )
 
   function takeAction(label: string, title: string) {
-    setToast(`${label} — ${title.replaceAll("\n", " ")}`)
+    setToast(`${label} — ${title.replace(/\n/g, " ")}`)
     window.setTimeout(() => setToast(""), 2800)
   }
 
@@ -680,7 +776,8 @@ export default function App() {
               <button
                 className="profile-signout"
                 onClick={() => {
-                  setSignedIn(false)
+                  sessionStorage.removeItem("smartlib-token")
+                  setAuthToken("")
                   setProfileOpen(false)
                   setView("home")
                 }}
@@ -704,8 +801,9 @@ export default function App() {
         <AuthView
           mode={view}
           onChange={setView}
-          onSuccess={() => {
-            setSignedIn(true)
+          onSuccess={(auth) => {
+            sessionStorage.setItem("smartlib-token", auth.token)
+            setAuthToken(auth.token)
             setView("dashboard")
           }}
         />
@@ -713,7 +811,8 @@ export default function App() {
         <Dashboard
           onNavigate={setView}
           onSignOut={() => {
-            setSignedIn(false)
+            sessionStorage.removeItem("smartlib-token")
+            setAuthToken("")
             setView("home")
           }}
         />
@@ -879,12 +978,19 @@ export default function App() {
                   Lihat 48 pilihan <Icon name="arrow" size={18} />
                 </button>
               </div>
-              {filtered.length ? (
+              {booksLoading ? (
+                <p className="empty-state">Memuat katalog buku...</p>
+              ) : booksError ? (
+                <div className="empty-state" role="alert">
+                  <h3>Katalog tidak dapat dimuat</h3>
+                  <p>{booksError}</p>
+                </div>
+              ) : filtered.length ? (
                 <div className="book-grid">
                   {filtered.map((book, index) => (
                     <article
                       className={`book-card book-card-${index + 1}`}
-                      key={book.title}
+                      key={book.id}
                     >
                       <div className="book-visual">
                         <div className={`book-glow ${book.className}`} />
@@ -910,7 +1016,7 @@ export default function App() {
                           <span>{book.genre}</span>
                           <span>★ {book.rating}</span>
                         </div>
-                        <h3>{book.title.replaceAll("\n", " ")}</h3>
+                        <h3>{book.title.replace(/\n/g, " ")}</h3>
                         <p>{book.author}</p>
                         <div className="book-action">
                           <span>
@@ -973,7 +1079,7 @@ export default function App() {
                         <span>{book.type}</span>
                         <button aria-label="Pilihan buku">•••</button>
                       </div>
-                      <h3>{book.title.replaceAll("\n", " ")}</h3>
+                      <h3>{book.title.replace(/\n/g, " ")}</h3>
                       <p>{book.author}</p>
                       <div className="progress-meta">
                         <span>Progres membaca</span>

@@ -1,0 +1,181 @@
+import "dotenv/config"
+import bcrypt from "bcryptjs"
+import express from "express"
+import { rateLimit } from "express-rate-limit"
+import helmet from "helmet"
+import jwt from "jsonwebtoken"
+import mysql from "mysql2/promise"
+
+const app = express()
+const port = Number(process.env.PORT || 3001)
+const jwtSecret = process.env.JWT_SECRET
+
+if (!jwtSecret || jwtSecret.length < 32 || jwtSecret.startsWith("replace-")) {
+  throw new Error(
+    "Set JWT_SECRET to a random secret of at least 32 characters in .env.",
+  )
+}
+
+const pool = mysql.createPool({
+  host: process.env.MYSQL_HOST || "localhost",
+  port: Number(process.env.MYSQL_PORT || 3306),
+  database: process.env.MYSQL_DATABASE || "smartlib_uns",
+  user: process.env.MYSQL_USER || "root",
+  password: process.env.MYSQL_PASSWORD || "",
+  waitForConnections: true,
+  connectionLimit: 10,
+  queueLimit: 0,
+})
+
+app.use(helmet())
+app.use(express.json({ limit: "16kb" }))
+
+app.get("/api/health", async (_request, response, next) => {
+  try {
+    await pool.query("SELECT 1")
+    response.json({ status: "ok", database: "connected" })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.get("/api/books", async (_request, response, next) => {
+  try {
+    const [rows] = await pool.query(
+      "SELECT id, title, author, genre, rating, format, cover_class FROM books ORDER BY id",
+    )
+    const books = rows.map((book) => ({
+      id: book.id,
+      title: book.title,
+      author: book.author,
+      genre: book.genre,
+      rating: Number(book.rating).toFixed(1),
+      type: book.format,
+      className: book.cover_class,
+      action:
+        book.format === "Fisik"
+          ? "Pesan buku"
+          : book.format === "Buku Audio"
+            ? "Dengarkan"
+            : "Pinjam sekarang",
+    }))
+
+    response.json({ books })
+  } catch (error) {
+    next(error)
+  }
+})
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { message: "Terlalu banyak percobaan. Coba lagi beberapa saat." },
+})
+
+app.use("/api/auth", authLimiter)
+
+app.post("/api/auth/register", async (request, response, next) => {
+  try {
+    const { firstName, lastName, email, password, libraryCard } =
+      request.body || {}
+    const normalizedEmail =
+      typeof email === "string" ? email.trim().toLowerCase() : ""
+    const fullName = [firstName, lastName]
+      .filter((name) => typeof name === "string")
+      .map((name) => name.trim())
+      .join(" ")
+    const normalizedCard =
+      typeof libraryCard === "string" && libraryCard.trim()
+        ? libraryCard.trim()
+        : null
+
+    if (
+      !fullName ||
+      fullName.length > 120 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
+      typeof password !== "string" ||
+      password.length < 6
+    ) {
+      return response.status(400).json({
+        message:
+          "Lengkapi nama, email yang valid, dan kata sandi minimal 6 karakter.",
+      })
+    }
+
+    if (normalizedCard && normalizedCard.length > 40) {
+      return response
+        .status(400)
+        .json({ message: "Nomor kartu perpustakaan terlalu panjang." })
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12)
+    const [result] = await pool.execute(
+      "INSERT INTO users (full_name, email, library_card, password_hash) VALUES (?, ?, ?, ?)",
+      [fullName, normalizedEmail, normalizedCard, passwordHash],
+    )
+    const token = jwt.sign({ sub: String(result.insertId) }, jwtSecret, {
+      expiresIn: "2h",
+    })
+
+    response.status(201).json({ token })
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") {
+      return response
+        .status(409)
+        .json({ message: "Email atau nomor kartu sudah terdaftar." })
+    }
+    next(error)
+  }
+})
+
+app.post("/api/auth/login", async (request, response, next) => {
+  try {
+    const { email, password } = request.body || {}
+    const normalizedEmail =
+      typeof email === "string" ? email.trim().toLowerCase() : ""
+
+    if (!normalizedEmail || typeof password !== "string") {
+      return response
+        .status(400)
+        .json({ message: "Email dan kata sandi wajib diisi." })
+    }
+
+    const [rows] = await pool.execute(
+      "SELECT id, password_hash FROM users WHERE email = ? LIMIT 1",
+      [normalizedEmail],
+    )
+    const user = rows[0]
+
+    if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+      return response
+        .status(401)
+        .json({ message: "Email atau kata sandi salah." })
+    }
+
+    const token = jwt.sign({ sub: String(user.id) }, jwtSecret, {
+      expiresIn: "2h",
+    })
+    response.json({ token })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.use((error, _request, response, next) => {
+  console.error("API request failed:", error)
+  if (response.headersSent) return next(error)
+  response.status(500).json({ message: "Terjadi kesalahan pada server." })
+})
+
+try {
+  await pool.query("SELECT 1")
+  app.listen(port, () => {
+    console.log(`SmartLib API berjalan di http://localhost:${port}`)
+  })
+} catch (error) {
+  console.error("Tidak dapat terhubung ke MySQL:", error.message)
+  await pool.end()
+  process.exitCode = 1
+}
