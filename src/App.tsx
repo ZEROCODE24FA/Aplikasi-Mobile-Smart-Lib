@@ -174,9 +174,9 @@ const covers = [
 ]
 
 const shelf = [
-  { ...covers[2], progress: 68, due: "5 hari lagi", color: "#E0533C" },
-  { ...covers[1], progress: 34, due: "12 hari lagi", color: "#0F9D58" },
-  { ...covers[4], progress: 91, due: "Jatuh tempo besok", color: "#E0533C" },
+  { ...covers[2], progress: 68, due: "5 hari lagi", color: "#1D8FE1" },
+  { ...covers[1], progress: 34, due: "12 hari lagi", color: "#1D8FE1" },
+  { ...covers[4], progress: 91, due: "Jatuh tempo besok", color: "#1D8FE1" },
 ]
 
 type CatalogBook = {
