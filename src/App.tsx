@@ -440,33 +440,112 @@ function AuthView({
 }
 
 function Dashboard({
+  isSignedIn,
   onNavigate,
   onSignOut,
 }: {
+  isSignedIn: boolean
   onNavigate: (view: View) => void
   onSignOut: () => void
 }) {
+  if (!isSignedIn) {
+    return (
+      <main className="dashboard-page guest-dashboard">
+        <section className="guest-dashboard-content">
+          <div className="guest-dashboard-hero">
+            <div>
+              <p className="eyebrow light">
+                <span /> RUANG BACA PERSONALMU
+              </p>
+              <h1>
+                Semua ceritamu,
+                <br />
+                <em>dalam satu rak.</em>
+              </h1>
+              <p>
+                Masuk untuk melihat pinjaman, menyimpan buku favorit, dan
+                melanjutkan bacaanmu. Belum punya akun? Daftar sebagai anggota
+                SmartLib UNS.
+              </p>
+              <div className="guest-dashboard-actions">
+                <button onClick={() => onNavigate("login")}>
+                  Masuk ke akun <Icon name="arrow" size={17} />
+                </button>
+                <button onClick={() => onNavigate("register")}>
+                  Buat akun baru
+                </button>
+              </div>
+            </div>
+            <div className="guest-dashboard-art" aria-hidden="true">
+              <BookCover book={covers[2]} />
+              <BookCover book={covers[1]} />
+              <span>SMARTLIB<br />UNS</span>
+            </div>
+          </div>
+          <div className="guest-dashboard-benefits">
+            <article>
+              <span>01</span>
+              <Icon name="book" size={21} />
+              <h2>Rak bacaanmu</h2>
+              <p>Pantau buku yang sedang kamu baca dan progresnya.</p>
+            </article>
+            <article>
+              <span>02</span>
+              <Icon name="bell" size={21} />
+              <h2>Info pinjaman</h2>
+              <p>Lihat status peminjaman dan pengingat jatuh tempo.</p>
+            </article>
+            <article>
+              <span>03</span>
+              <Icon name="bookmark" size={21} />
+              <h2>Koleksi tersimpan</h2>
+              <p>Simpan judul menarik agar mudah ditemukan lagi.</p>
+            </article>
+          </div>
+          <div className="guest-dashboard-footer">
+            <span>Belum menemukan bacaanmu?</span>
+            <button onClick={() => onNavigate("home")}>
+              Jelajahi katalog <Icon name="arrow" size={16} />
+            </button>
+          </div>
+        </section>
+      </main>
+    )
+  }
+
   return (
     <main className="dashboard-page">
       <aside className="dashboard-sidebar">
         <div>
           <span className="sidebar-label">AKUN PERPUSTAKAAN</span>
           <nav>
-            <button className="active">
+            <button
+              className="active"
+              onClick={() =>
+                document
+                  .querySelector("#dashboard-overview")
+                  ?.scrollIntoView({ behavior: "smooth" })
+              }
+            >
               <Icon name="sparkle" size={17} /> Ringkasan
             </button>
-            <button>
-              <Icon name="book" size={17} /> Pinjaman & pesanan <span>3</span>
+            <button
+              onClick={() =>
+                document
+                  .querySelector("#dashboard-shelf")
+                  ?.scrollIntoView({ behavior: "smooth" })
+              }
+            >
+              <Icon name="book" size={17} /> Rak saya
             </button>
-            <button>
-              <Icon name="bookmark" size={17} /> Koleksi tersimpan{" "}
-              <span>8</span>
-            </button>
-            <button>
-              <Icon name="card" size={17} /> Kartu perpustakaan
-            </button>
-            <button>
-              <Icon name="user" size={17} /> Pengaturan profil
+            <button
+              onClick={() =>
+                document
+                  .querySelector("#member-card")
+                  ?.scrollIntoView({ behavior: "smooth" })
+              }
+            >
+              <Icon name="card" size={17} /> Info pengguna
             </button>
           </nav>
         </div>
@@ -474,7 +553,7 @@ function Dashboard({
           <Icon name="logout" size={17} /> Keluar
         </button>
       </aside>
-      <section className="dashboard-content">
+      <section className="dashboard-content" id="dashboard-overview">
         <div className="dashboard-welcome">
           <div>
             <p className="eyebrow">
@@ -505,7 +584,7 @@ function Dashboard({
             <strong>18</strong>
             <p>+3 bulan ini</p>
           </article>
-          <article className="member-card">
+          <article className="member-card" id="member-card">
             <div>
               <span>ANGGOTA SMARTLIB UNS</span>
               <b>SL</b>
@@ -515,7 +594,7 @@ function Dashboard({
           </article>
         </div>
         <div className="dashboard-grid">
-          <section className="current-loans">
+          <section className="current-loans" id="dashboard-shelf">
             <div className="widget-head">
               <div>
                 <span>SEDANG DIBACA</span>
@@ -733,7 +812,7 @@ export default function App() {
             aria-label="Buka profil"
             aria-expanded={signedIn ? profileOpen : undefined}
             onClick={() =>
-              signedIn ? setProfileOpen(!profileOpen) : setView("login")
+              signedIn ? setProfileOpen(!profileOpen) : setView("dashboard")
             }
           >
             {signedIn ? "AM" : <Icon name="user" size={16} />}
@@ -809,6 +888,7 @@ export default function App() {
         />
       ) : view === "dashboard" ? (
         <Dashboard
+          isSignedIn={signedIn}
           onNavigate={setView}
           onSignOut={() => {
             sessionStorage.removeItem("smartlib-token")
@@ -1149,12 +1229,12 @@ export default function App() {
               <div className="footer-col">
                 <h4>Perpustakaanmu</h4>
                 <button
-                  onClick={() => setView(signedIn ? "dashboard" : "login")}
+                  onClick={() => setView("dashboard")}
                 >
                   Akun saya
                 </button>
                 <button
-                  onClick={() => setView(signedIn ? "dashboard" : "login")}
+                  onClick={() => setView("dashboard")}
                 >
                   Pinjaman & pesanan
                 </button>
