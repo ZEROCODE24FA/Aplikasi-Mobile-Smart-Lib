@@ -1,0 +1,109 @@
+import { useEffect, useState } from "react";
+import { Book, Loan, daysLate, formatDate, listBooks, listLoans } from "../data";
+import { StatusBadge } from "./LoansPage";
+import { Empty, Icon, IconName, PageHead } from "./ui";
+
+export default function OverviewPage({ go }: { go: (page: string) => void }) {
+  const [books, setBooks] = useState<Book[] | null>(null);
+  const [loans, setLoans] = useState<Loan[] | null>(null);
+
+  useEffect(() => {
+    Promise.all([listBooks(), listLoans()]).then(([b, l]) => {
+      setBooks(b);
+      setLoans(l);
+    });
+  }, []);
+
+  const ready = books && loans;
+  const late = (loans ?? []).filter((l) => daysLate(l.dueAt) > 0);
+  const soon = (loans ?? []).filter((l) => {
+    const d = daysLate(l.dueAt);
+    return d <= 0 && d >= -3;
+  });
+
+  const stats: { label: string; value: number | string; icon: IconName; tone: string; to: string }[] = [
+    { label: "Judul buku", value: ready ? books.length : "–", icon: "book", tone: "blue", to: "buku" },
+    { label: "Sedang dipinjam", value: ready ? loans.length : "–", icon: "loan", tone: "blue", to: "peminjaman" },
+    { label: "Terlambat", value: ready ? late.length : "–", icon: "alert", tone: "red", to: "terlambat" },
+    { label: "Jatuh tempo ≤ 3 hari", value: ready ? soon.length : "–", icon: "check", tone: "amber", to: "peminjaman" },
+  ];
+
+  return (
+    <>
+      <PageHead eyebrow="Ringkasan" title="Selamat datang," accent="admin." />
+
+      <div className="dash-stats">
+        {stats.map((s) => (
+          <button key={s.label} className={`dash-stat dash-stat--${s.tone}`} onClick={() => go(s.to)}>
+            <span className="dash-stat__icon">
+              <Icon name={s.icon} size={18} />
+            </span>
+            <span className="dash-stat__value">{s.value}</span>
+            <span className="dash-stat__label">{s.label}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="dash-grid2">
+        <section className="dash-card">
+          <div className="dash-card__head">
+            <h2>Perlu dihubungi</h2>
+            <button className="dash-link" onClick={() => go("terlambat")}>
+              Lihat semua →
+            </button>
+          </div>
+          {!ready ? (
+            <div className="dash-loading">Memuat…</div>
+          ) : late.length === 0 ? (
+            <Empty title="Tidak ada keterlambatan" hint="Semua peminjaman masih aman." />
+          ) : (
+            <ul className="dash-list">
+              {[...late]
+                .sort((a, b) => daysLate(b.dueAt) - daysLate(a.dueAt))
+                .slice(0, 5)
+                .map((l) => (
+                  <li key={l.id}>
+                    <div>
+                      <strong>{l.borrower}</strong>
+                      <small>{l.bookTitle}</small>
+                    </div>
+                    <StatusBadge loan={l} />
+                  </li>
+                ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="dash-card">
+          <div className="dash-card__head">
+            <h2>Segera jatuh tempo</h2>
+            <button className="dash-link" onClick={() => go("peminjaman")}>
+              Semua peminjaman →
+            </button>
+          </div>
+          {!ready ? (
+            <div className="dash-loading">Memuat…</div>
+          ) : soon.length === 0 ? (
+            <Empty title="Belum ada" hint="Tidak ada buku yang jatuh tempo dalam 3 hari ke depan." />
+          ) : (
+            <ul className="dash-list">
+              {soon
+                .sort((a, b) => a.dueAt.localeCompare(b.dueAt))
+                .map((l) => (
+                  <li key={l.id}>
+                    <div>
+                      <strong>{l.borrower}</strong>
+                      <small>
+                        {l.bookTitle} · {formatDate(l.dueAt)}
+                      </small>
+                    </div>
+                    <StatusBadge loan={l} />
+                  </li>
+                ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}

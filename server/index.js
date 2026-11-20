@@ -5,6 +5,7 @@ import { rateLimit } from "express-rate-limit"
 import helmet from "helmet"
 import jwt from "jsonwebtoken"
 import mysql from "mysql2/promise"
+import { createAdminAuth } from "./admin-routes.js"
 
 const app = express()
 const port = Number(process.env.PORT || 3001)
@@ -162,6 +163,9 @@ app.post("/api/auth/login", async (request, response, next) => {
     next(error)
   }
 })
+
+const adminAuth = createAdminAuth({ pool, jwtSecret })
+app.use("/api/admin", adminAuth.router)
 
 app.use((error, _request, response, next) => {
   console.error("API request failed:", error)
