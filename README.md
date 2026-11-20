@@ -26,9 +26,17 @@ Aplikasi perpustakaan dengan frontend React + Vite, API Node.js + Express, dan d
 
    Perintah ini menggunakan akun administratif MariaDB lokal. Untuk MySQL, gunakan `mysql < server/smartlib.sql` dengan akun yang memiliki izin membuat database dan tabel.
 
-3. Salin `.env.example` menjadi `.env`, lalu isi konfigurasi database. Atur `JWT_SECRET` dengan secret acak minimal 32 karakter; contohnya, buat dengan `openssl rand -hex 32`.
+   Jika database sudah dibuat dari versi sebelumnya, jalankan migrasi satu kali:
 
-4. Jalankan API dan frontend di dua terminal:
+   ```bash
+   sudo mariadb < server/migrations/001_phone_and_ebook_details.sql
+   ```
+
+3. Simpan file PDF E-Book di kolom `books.pdf_data` sebagai data biner. API menyajikannya melalui `/api/books/:id/pdf`; PDF hanya dapat dibaca untuk buku berformat `E-Book`.
+
+4. Salin `.env.example` menjadi `.env`, lalu isi konfigurasi database. Atur `JWT_SECRET` dengan secret acak minimal 32 karakter; contohnya, buat dengan `openssl rand -hex 32`.
+
+5. Jalankan API dan frontend di dua terminal:
 
    ```bash
    npm run api
@@ -40,7 +48,7 @@ Aplikasi perpustakaan dengan frontend React + Vite, API Node.js + Express, dan d
 
    Alternatifnya, jalankan script dengan `pnpm api` dan `pnpm dev`. Vite meneruskan request `/api` ke API di `http://localhost:3001`.
 
-5. Periksa API dan koneksi database di `http://localhost:3001/api/health`.
+6. Periksa API dan koneksi database di `http://localhost:3001/api/health`.
 
 ## Build frontend
 
