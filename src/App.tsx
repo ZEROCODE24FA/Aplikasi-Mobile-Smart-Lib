@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
-type IconName = "search" | "bell" | "arrow" | "chevron" | "bookmark" | "headphones" | "book" | "menu" | "close" | "sparkle" | "chat" | "instagram" | "facebook" | "mail" | "lock" | "user" | "eye" | "card" | "logout"
+type IconName = "search" | "bell" | "arrow" | "chevron" | "bookmark" | "headphones" | "book" | "menu" | "close" | "sparkle" | "chat" | "instagram" | "facebook" | "mail" | "lock" | "user" | "eye" | "phone" | "logout"
 
 interface IconProps {
   name: IconName
@@ -87,11 +87,8 @@ function Icon({ name, size = 20 }: IconProps) {
         <circle cx="12" cy="12" r="2.5" />
       </>
     ),
-    card: (
-      <>
-        <rect x="3" y="5" width="18" height="14" rx="2" />
-        <path d="M3 10h18M7 15h3" />
-      </>
+    phone: (
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.2 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.11L8.1 9.9a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.9.34 1.84.58 2.8.7A2 2 0 0 1 22 16.92z" />
     ),
     logout: (
       <>
@@ -132,8 +129,8 @@ const covers = [
     className: "cover-creative",
     genre: "Pengembangan Diri",
     rating: "4.7",
-    type: "Buku Elektronik",
-    action: "Pinjam sekarang",
+    type: "E-Book",
+    action: "Baca E-Book",
   },
   {
     title: "Laut\nKetenangan",
@@ -159,8 +156,8 @@ const covers = [
     className: "cover-vanish",
     genre: "Biografi",
     rating: "4.8",
-    type: "Buku Elektronik",
-    action: "Pinjam sekarang",
+    type: "E-Book",
+    action: "Baca E-Book",
   },
   {
     title: "Esok,\ndan Esok,\ndan Esok",
@@ -173,12 +170,6 @@ const covers = [
   },
 ]
 
-const shelf = [
-  { ...covers[2], progress: 68, due: "5 hari lagi", color: "#1D8FE1" },
-  { ...covers[1], progress: 34, due: "12 hari lagi", color: "#1D8FE1" },
-  { ...covers[4], progress: 91, due: "Jatuh tempo besok", color: "#1D8FE1" },
-]
-
 type CatalogBook = {
   id: number
   title: string
@@ -188,6 +179,8 @@ type CatalogBook = {
   rating: string
   type: string
   action: string
+  synopsis: string
+  hasPdf: boolean
 }
 
 type AuthResponse = {
@@ -370,12 +363,16 @@ function AuthView({
             </label>
             {isRegister && (
               <label>
-                <span>
-                  Nomor kartu perpustakaan <i>Opsional</i>
-                </span>
+                <span>Nomor telepon</span>
                 <div>
-                  <Icon name="card" size={17} />
-                  <input name="libraryCard" placeholder="SL–UNS–0000" />
+                  <Icon name="phone" size={17} />
+                  <input
+                    required
+                    type="tel"
+                    name="phone"
+                    placeholder="08xxxxxxxxxx"
+                    autoComplete="tel"
+                  />
                 </div>
               </label>
             )}
@@ -441,10 +438,12 @@ function AuthView({
 
 function Dashboard({
   isSignedIn,
+  savedBooks,
   onNavigate,
   onSignOut,
 }: {
   isSignedIn: boolean
+  savedBooks: CatalogBook[]
   onNavigate: (view: View) => void
   onSignOut: () => void
 }) {
@@ -597,30 +596,29 @@ function Dashboard({
           <section className="current-loans" id="dashboard-shelf">
             <div className="widget-head">
               <div>
-                <span>SEDANG DIBACA</span>
-                <h2>Lanjutkan ceritamu.</h2>
+                <span>KOLEKSI TERSIMPAN</span>
+                <h2>Buku di rakmu.</h2>
               </div>
-              <button>Lihat semua →</button>
+              <button onClick={() => onNavigate("home")}>Jelajahi katalog →</button>
             </div>
             <div className="loan-list">
-              {shelf.map((book) => (
-                <article key={book.title}>
-                  <BookCover book={book} small />
-                  <div className="loan-copy">
-                    <span>{book.type}</span>
-                    <h3>{book.title.replace(/\n/g, " ")}</h3>
-                    <p>{book.author}</p>
-                    <div className="progress-meta">
-                      <span>{book.progress}% selesai</span>
-                      <b>{book.due}</b>
+              {savedBooks.length ? (
+                savedBooks.map((book) => (
+                  <article key={book.id}>
+                    <BookCover book={book} small />
+                    <div className="loan-copy">
+                      <span>{book.type}</span>
+                      <h3>{book.title.replace(/\n/g, " ")}</h3>
+                      <p>{book.author}</p>
                     </div>
-                    <div className="progress">
-                      <i style={{ width: `${book.progress}%` }} />
-                    </div>
-                  </div>
-                  <button className="loan-menu">•••</button>
-                </article>
-              ))}
+                  </article>
+                ))
+              ) : (
+                <p className="shelf-empty">
+                  Rakmu masih kosong. Simpan buku dari katalog untuk
+                  menemukannya lagi di sini.
+                </p>
+              )}
             </div>
           </section>
           <div className="dashboard-side-widgets">
@@ -665,7 +663,8 @@ export default function App() {
   const [activeGenre, setActiveGenre] = useState("Semua")
   const [digital, setDigital] = useState(false)
   const [query, setQuery] = useState("")
-  const [saved, setSaved] = useState<string[]>([])
+  const [saved, setSaved] = useState<number[]>([])
+  const [pendingSaveId, setPendingSaveId] = useState<number | null>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [toast, setToast] = useState("")
   const [view, setView] = useState<View>("home")
@@ -677,6 +676,30 @@ export default function App() {
   const [books, setBooks] = useState<CatalogBook[]>([])
   const [booksLoading, setBooksLoading] = useState(true)
   const [booksError, setBooksError] = useState("")
+  const [selectedBook, setSelectedBook] = useState<CatalogBook | null>(null)
+  const [pdfUrl, setPdfUrl] = useState("")
+  const [pdfLoading, setPdfLoading] = useState(false)
+  const [pdfError, setPdfError] = useState("")
+  const pdfRequest = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (pdfUrl) URL.revokeObjectURL(pdfUrl)
+    }
+  }, [pdfUrl])
+
+  useEffect(() => {
+    if (!selectedBook) return
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        closeBookDetails()
+      }
+    }
+
+    document.addEventListener("keydown", closeOnEscape)
+    return () => document.removeEventListener("keydown", closeOnEscape)
+  }, [selectedBook])
 
   useEffect(() => {
     let active = true
@@ -714,7 +737,7 @@ export default function App() {
     () =>
       books.filter((book) => {
         const genreMatch = activeGenre === "Semua" || book.genre === activeGenre
-        const formatMatch = digital ? book.type !== "Fisik" : true
+        const formatMatch = digital ? book.type === "E-Book" : true
         const term = query.toLowerCase()
         const searchMatch =
           !term ||
@@ -725,10 +748,78 @@ export default function App() {
       }),
     [activeGenre, books, digital, query],
   )
+  const savedBooks = books.filter((book) => saved.includes(book.id))
 
-  function takeAction(label: string, title: string) {
-    setToast(`${label} — ${title.replace(/\n/g, " ")}`)
-    window.setTimeout(() => setToast(""), 2800)
+  function toggleSavedBook(book: CatalogBook) {
+    if (!signedIn) {
+      setPendingSaveId(book.id)
+      setView("login")
+      return
+    }
+
+    setSaved((current) =>
+      current.includes(book.id)
+        ? current.filter((id) => id !== book.id)
+        : [...current, book.id],
+    )
+  }
+
+  function closeBookDetails() {
+    pdfRequest.current?.abort()
+    pdfRequest.current = null
+    setSelectedBook(null)
+    setPdfUrl("")
+    setPdfLoading(false)
+    setPdfError("")
+  }
+
+  function openBookDetails(book: CatalogBook) {
+    pdfRequest.current?.abort()
+    pdfRequest.current = null
+    setSelectedBook(book)
+    setPdfUrl("")
+    setPdfLoading(false)
+    setPdfError("")
+  }
+
+  async function readEbook(book: CatalogBook) {
+    pdfRequest.current?.abort()
+    const controller = new AbortController()
+    pdfRequest.current = controller
+    setPdfLoading(true)
+    setPdfError("")
+    setPdfUrl("")
+
+    try {
+      const response = await fetch(`/api/books/${book.id}/pdf`, {
+        signal: controller.signal,
+      })
+      if (!response.ok) {
+        const result = await response.json()
+        throw new Error(result.message || "PDF tidak dapat dibuka.")
+      }
+
+      const pdf = await response.blob()
+      setPdfUrl(URL.createObjectURL(pdf))
+    } catch (requestError) {
+      if (
+        !(
+          requestError instanceof DOMException &&
+          requestError.name === "AbortError"
+        )
+      ) {
+        setPdfError(
+          requestError instanceof Error
+            ? requestError.message
+            : "Tidak dapat menghubungi server.",
+        )
+      }
+    } finally {
+      if (pdfRequest.current === controller) {
+        pdfRequest.current = null
+        setPdfLoading(false)
+      }
+    }
   }
 
   const genres = [
@@ -746,6 +837,82 @@ export default function App() {
         <div className="toast">
           <span>✓</span>
           {toast}
+        </div>
+      )}
+      {selectedBook && (
+        <div className="book-dialog-backdrop" onClick={closeBookDetails}>
+          <section
+            className="book-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="book-dialog-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              className="book-dialog-close"
+              onClick={closeBookDetails}
+              aria-label="Tutup detail buku"
+            >
+              ×
+            </button>
+            <div className="book-dialog-heading">
+              <BookCover book={selectedBook} small />
+              <div>
+                <p className="eyebrow">
+                  <span /> {selectedBook.type}
+                </p>
+                <h2 id="book-dialog-title">
+                  {selectedBook.title.replace(/\n/g, " ")}
+                </h2>
+                <p>{selectedBook.author}</p>
+              </div>
+            </div>
+            <div className="book-dialog-content">
+              <h3>Sinopsis</h3>
+              <p>{selectedBook.synopsis || "Sinopsis buku belum tersedia."}</p>
+              {selectedBook.type === "E-Book" ? (
+                selectedBook.hasPdf ? (
+                  <>
+                    {!pdfUrl && (
+                      <button
+                        className="book-dialog-action"
+                        onClick={() => void readEbook(selectedBook)}
+                        disabled={pdfLoading}
+                      >
+                        {pdfLoading ? "Memuat PDF..." : "Baca E-Book"}
+                        <Icon name="arrow" size={17} />
+                      </button>
+                    )}
+                    {pdfError && (
+                      <p className="book-dialog-error" role="alert">
+                        {pdfError}
+                      </p>
+                    )}
+                    {pdfUrl && (
+                      <iframe
+                        className="book-pdf-viewer"
+                        src={pdfUrl}
+                        title={`Baca ${selectedBook.title.replace(/\n/g, " ")}`}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <p className="book-dialog-note">
+                    PDF E-Book ini belum tersedia di database.
+                  </p>
+                )
+              ) : selectedBook.type === "Fisik" ? (
+                <p className="book-dialog-note">
+                  Buku fisik hanya dapat dipinjam langsung di UPT Perpustakaan
+                  UNS, Surakarta.
+                </p>
+              ) : (
+                <p className="book-dialog-note">
+                  Informasi baca untuk format ini belum tersedia.
+                </p>
+              )}
+            </div>
+          </section>
         </div>
       )}
       <header className="site-header">
@@ -857,6 +1024,8 @@ export default function App() {
                 onClick={() => {
                   sessionStorage.removeItem("smartlib-token")
                   setAuthToken("")
+                  setSaved([])
+                  setPendingSaveId(null)
                   setProfileOpen(false)
                   setView("home")
                 }}
@@ -879,20 +1048,34 @@ export default function App() {
       {view === "login" || view === "register" ? (
         <AuthView
           mode={view}
-          onChange={setView}
+          onChange={(nextView) => {
+            if (nextView === "home") setPendingSaveId(null)
+            setView(nextView)
+          }}
           onSuccess={(auth) => {
             sessionStorage.setItem("smartlib-token", auth.token)
             setAuthToken(auth.token)
+            if (pendingSaveId !== null) {
+              setSaved((current) =>
+                current.includes(pendingSaveId)
+                  ? current
+                  : [...current, pendingSaveId],
+              )
+              setPendingSaveId(null)
+            }
             setView("dashboard")
           }}
         />
       ) : view === "dashboard" ? (
         <Dashboard
           isSignedIn={signedIn}
+          savedBooks={savedBooks}
           onNavigate={setView}
           onSignOut={() => {
             sessionStorage.removeItem("smartlib-token")
             setAuthToken("")
+            setSaved([])
+            setPendingSaveId(null)
             setView("home")
           }}
         />
@@ -1037,7 +1220,7 @@ export default function App() {
                       <i />
                     </button>
                     <span className={digital ? "active" : ""}>
-                      <Icon name="headphones" size={16} /> Digital instan
+                      <Icon name="book" size={16} /> E-Book, baca online
                     </span>
                   </div>
                 </div>
@@ -1077,16 +1260,16 @@ export default function App() {
                         <BookCover book={book} />
                         <button
                           className={`save-button ${
-                            saved.includes(book.title) ? "saved" : ""
+                            saved.includes(book.id) ? "saved" : ""
                           }`}
-                          onClick={() =>
-                            setSaved(
-                              saved.includes(book.title)
-                                ? saved.filter((x) => x !== book.title)
-                                : [...saved, book.title],
-                            )
+                          onClick={() => toggleSavedBook(book)}
+                          aria-label={
+                            saved.includes(book.id)
+                              ? "Hapus buku dari rak"
+                              : signedIn
+                                ? "Simpan buku ke rak"
+                                : "Masuk untuk menyimpan buku ke rak"
                           }
-                          aria-label="Simpan buku"
                         >
                           <Icon name="bookmark" size={17} />
                         </button>
@@ -1106,9 +1289,11 @@ export default function App() {
                               : `${book.type} instan`}
                           </span>
                           <button
-                            onClick={() => takeAction(book.action, book.title)}
+                            onClick={() => {
+                              openBookDetails(book)
+                            }}
                           >
-                            {book.action} <Icon name="arrow" size={15} />
+                            Lihat detail <Icon name="arrow" size={15} />
                           </button>
                         </div>
                       </div>
@@ -1142,40 +1327,61 @@ export default function App() {
                   <h2>Lanjutkan ceritamu.</h2>
                 </div>
                 <div className="shelf-stat">
-                  <strong>3</strong>
+                  <strong>{savedBooks.length}</strong>
                   <span>
-                    PINJAMAN
+                    BUKU
                     <br />
-                    AKTIF
+                    TERSIMPAN
                   </span>
                 </div>
               </div>
-              <div className="shelf-strip">
-                {shelf.map((book) => (
-                  <article className="shelf-card" key={book.title}>
-                    <BookCover book={book} small />
-                    <div className="shelf-details">
-                      <div className="shelf-top">
-                        <span>{book.type}</span>
-                        <button aria-label="Pilihan buku">•••</button>
+              {savedBooks.length ? (
+                <div className="shelf-strip">
+                  {savedBooks.map((book) => (
+                    <article
+                      className="shelf-card"
+                      key={book.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Lihat detail ${book.title.replace(/\n/g, " ")}`}
+                      onClick={() => openBookDetails(book)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault()
+                          openBookDetails(book)
+                        }
+                      }}
+                    >
+                      <BookCover book={book} small />
+                      <div className="shelf-details">
+                        <div className="shelf-top">
+                          <span>{book.type}</span>
+                          <span aria-hidden="true">•••</span>
+                        </div>
+                        <h3>{book.title.replace(/\n/g, " ")}</h3>
+                        <p>{book.author}</p>
+                        <div className="shelf-synopsis">{book.synopsis}</div>
                       </div>
-                      <h3>{book.title.replace(/\n/g, " ")}</h3>
-                      <p>{book.author}</p>
-                      <div className="progress-meta">
-                        <span>Progres membaca</span>
-                        <strong>{book.progress}%</strong>
-                      </div>
-                      <div className="progress">
-                        <i style={{ width: `${book.progress}%` }} />
-                      </div>
-                      <div className="due">
-                        <span style={{ background: book.color }} />
-                        {book.due}
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="shelf-empty">
+                  <p>
+                    {signedIn
+                      ? "Rakmu masih kosong. Simpan buku dari katalog untuk menemukannya lagi di sini."
+                      : "Masuk dulu untuk menyimpan buku favoritmu di rak."}
+                  </p>
+                  <button
+                    onClick={() =>
+                      signedIn ? setView("home") : setView("login")
+                    }
+                  >
+                    {signedIn ? "Jelajahi katalog" : "Masuk"}
+                    <Icon name="arrow" size={16} />
+                  </button>
+                </div>
+              )}
               <div className="shelf-bottom">
                 <span>Geser untuk menjelajahi rak bukumu</span>
                 <div>

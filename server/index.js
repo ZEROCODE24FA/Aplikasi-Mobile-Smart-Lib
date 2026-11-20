@@ -43,7 +43,7 @@ app.get("/api/health", async (_request, response, next) => {
 app.get("/api/books", async (_request, response, next) => {
   try {
     const [rows] = await pool.query(
-      "SELECT id, title, author, genre, rating, format, cover_class FROM books ORDER BY id",
+      "SELECT id, title, author, genre, rating, format, cover_class, synopsis, (pdf_data IS NOT NULL AND OCTET_LENGTH(pdf_data) > 0) AS has_pdf FROM books ORDER BY id",
     )
     const books = rows.map((book) => ({
       id: book.id,
@@ -53,15 +53,56 @@ app.get("/api/books", async (_request, response, next) => {
       rating: Number(book.rating).toFixed(1),
       type: book.format,
       className: book.cover_class,
+      synopsis: book.synopsis || "",
+      hasPdf: Boolean(book.has_pdf),
       action:
         book.format === "Fisik"
-          ? "Pesan buku"
+          ? "Lihat detail"
           : book.format === "Buku Audio"
             ? "Dengarkan"
-            : "Pinjam sekarang",
+            : "Baca E-Book",
     }))
 
     response.json({ books })
+  } catch (error) {
+    next(error)
+  }
+})
+
+app.get("/api/books/:id/pdf", async (request, response, next) => {
+  const bookId = Number(request.params.id)
+  if (!Number.isSafeInteger(bookId) || bookId < 1) {
+    return response.status(400).json({ message: "ID buku tidak valid." })
+  }
+
+  try {
+    const [rows] = await pool.execute(
+      "SELECT format, pdf_data FROM books WHERE id = ? LIMIT 1",
+      [bookId],
+    )
+    const book = rows[0]
+
+    if (!book) {
+      return response.status(404).json({ message: "Buku tidak ditemukan." })
+    }
+
+    if (book.format !== "E-Book") {
+      return response
+        .status(400)
+        .json({ message: "PDF hanya tersedia untuk kategori E-Book." })
+    }
+
+    if (!Buffer.isBuffer(book.pdf_data) || book.pdf_data.length === 0) {
+      return response
+        .status(404)
+        .json({ message: "PDF E-Book ini belum tersedia di database." })
+    }
+
+    response
+      .type("application/pdf")
+      .set("Content-Disposition", `inline; filename="ebook-${bookId}.pdf"`)
+      .set("Cache-Control", "private, no-store")
+      .send(book.pdf_data)
   } catch (error) {
     next(error)
   }
@@ -79,42 +120,34 @@ app.use("/api/auth", authLimiter)
 
 app.post("/api/auth/register", async (request, response, next) => {
   try {
-    const { firstName, lastName, email, password, libraryCard } =
-      request.body || {}
+    const { firstName, lastName, email, password, phone } = request.body || {}
     const normalizedEmail =
       typeof email === "string" ? email.trim().toLowerCase() : ""
     const fullName = [firstName, lastName]
       .filter((name) => typeof name === "string")
       .map((name) => name.trim())
       .join(" ")
-    const normalizedCard =
-      typeof libraryCard === "string" && libraryCard.trim()
-        ? libraryCard.trim()
-        : null
+    const normalizedPhone = typeof phone === "string" ? phone.trim() : ""
 
     if (
       !fullName ||
       fullName.length > 120 ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
+      normalizedPhone.length > 24 ||
+      !/^\+?[0-9][0-9\s()-]{7,22}$/.test(normalizedPhone) ||
       typeof password !== "string" ||
       password.length < 6
     ) {
       return response.status(400).json({
         message:
-          "Lengkapi nama, email yang valid, dan kata sandi minimal 6 karakter.",
+          "Lengkapi nama, email yang valid, nomor telepon yang valid, dan kata sandi minimal 6 karakter.",
       })
-    }
-
-    if (normalizedCard && normalizedCard.length > 40) {
-      return response
-        .status(400)
-        .json({ message: "Nomor kartu perpustakaan terlalu panjang." })
     }
 
     const passwordHash = await bcrypt.hash(password, 12)
     const [result] = await pool.execute(
-      "INSERT INTO users (full_name, email, library_card, password_hash) VALUES (?, ?, ?, ?)",
-      [fullName, normalizedEmail, normalizedCard, passwordHash],
+      "INSERT INTO users (full_name, email, phone, password_hash) VALUES (?, ?, ?, ?)",
+      [fullName, normalizedEmail, normalizedPhone, passwordHash],
     )
     const token = jwt.sign({ sub: String(result.insertId) }, jwtSecret, {
       expiresIn: "2h",
@@ -123,9 +156,7 @@ app.post("/api/auth/register", async (request, response, next) => {
     response.status(201).json({ token })
   } catch (error) {
     if (error.code === "ER_DUP_ENTRY") {
-      return response
-        .status(409)
-        .json({ message: "Email atau nomor kartu sudah terdaftar." })
+      return response.status(409).json({ message: "Email sudah terdaftar." })
     }
     next(error)
   }
