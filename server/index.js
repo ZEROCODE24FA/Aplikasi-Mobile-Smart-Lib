@@ -6,6 +6,11 @@ import helmet from "helmet"
 import jwt from "jsonwebtoken"
 import mysql from "mysql2/promise"
 import { createAdminAuth } from "./admin-routes.js"
+import { createBookRoutes } from "./admin-books.js"
+import { createLoanRoutes } from "./admin-loans.js"
+import { createFineRoutes } from "./admin-fines.js"
+import { createDashboardRoutes } from "./admin-dashboard.js"
+import { createUserRoutes } from "./user-routes.js"
 
 const app = express()
 const port = Number(process.env.PORT || 3001)
@@ -30,6 +35,19 @@ const pool = mysql.createPool({
 
 app.use(helmet())
 app.use(express.json({ limit: "16kb" }))
+
+app.get("/", (_request, response) => {
+  response.json({
+    name: "SmartLib UNS API",
+    status: "online",
+    message: "Server Back-End SmartLib berjalan dengan baik.",
+    endpoints: {
+      health: "/api/health",
+      books: "/api/books",
+      admin: "/api/admin",
+    },
+  })
+})
 
 app.get("/api/health", async (_request, response, next) => {
   try {
@@ -197,6 +215,13 @@ app.post("/api/auth/login", async (request, response, next) => {
 
 const adminAuth = createAdminAuth({ pool, jwtSecret })
 app.use("/api/admin", adminAuth.router)
+app.use("/api/admin", createBookRoutes({ pool, requireAdmin: adminAuth.requireAdmin }))
+app.use("/api/admin", createLoanRoutes({ pool, requireAdmin: adminAuth.requireAdmin }))
+app.use("/api/admin", createFineRoutes({ pool, requireAdmin: adminAuth.requireAdmin }))
+app.use("/api/admin", createDashboardRoutes({ pool, requireAdmin: adminAuth.requireAdmin }))
+
+// Endpoint khusus akun anggota/user (profil & rak buku pinjaman)
+app.use("/api/user", createUserRoutes({ pool, jwtSecret }))
 
 app.use((error, _request, response, next) => {
   console.error("API request failed:", error)
