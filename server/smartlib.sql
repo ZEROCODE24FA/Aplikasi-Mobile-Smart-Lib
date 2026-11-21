@@ -8,12 +8,11 @@ CREATE TABLE IF NOT EXISTS users (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   full_name VARCHAR(120) NOT NULL,
   email VARCHAR(254) NOT NULL,
-  library_card VARCHAR(40) NULL,
+  phone VARCHAR(24) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY users_email_unique (email),
-  UNIQUE KEY users_library_card_unique (library_card)
+  UNIQUE KEY users_email_unique (email)
 );
 
 CREATE TABLE IF NOT EXISTS books (
@@ -24,16 +23,18 @@ CREATE TABLE IF NOT EXISTS books (
   rating DECIMAL(2, 1) NOT NULL,
   format VARCHAR(40) NOT NULL,
   cover_class VARCHAR(80) NOT NULL,
+  synopsis TEXT NOT NULL,
+  pdf_data LONGBLOB NULL,
   PRIMARY KEY (id),
   UNIQUE KEY books_title_author_unique (title, author)
 );
 
-INSERT INTO books (title, author, genre, rating, format, cover_class)
+INSERT INTO books (title, author, genre, rating, format, cover_class, synopsis)
 VALUES
-  ('Perpustakaan\nTengah\nMalam', 'Matt Haig', 'Fiksi', 4.8, 'Fisik', 'cover-midnight'),
-  ('Tindakan\nKreatif', 'Rick Rubin', 'Pengembangan Diri', 4.7, 'Buku Elektronik', 'cover-creative'),
-  ('Laut\nKetenangan', 'Emily St. John Mandel', 'Fiksi Ilmiah', 4.9, 'Buku Audio', 'cover-sea'),
-  ('Merajut\nRumput Manis', 'Robin Wall Kimmerer', 'Sejarah', 4.6, 'Fisik', 'cover-grass'),
-  ('Separuh yang\nHilang', 'Brit Bennett', 'Biografi', 4.8, 'Buku Elektronik', 'cover-vanish'),
-  ('Esok,\ndan Esok,\ndan Esok', 'Gabrielle Zevin', 'Novel Grafis', 4.9, 'Fisik', 'cover-tomorrow')
+  ('Perpustakaan\nTengah\nMalam', 'Matt Haig', 'Fiksi', 4.8, 'Fisik', 'cover-midnight', 'Nora Seed berada di antara hidup dan mati, lalu menemukan perpustakaan yang memberinya kesempatan mencoba berbagai kemungkinan hidup.'),
+  ('Tindakan\nKreatif', 'Rick Rubin', 'Pengembangan Diri', 4.7, 'E-Book', 'cover-creative', 'Rick Rubin membagikan pandangannya tentang proses kreatif, kepekaan, dan cara membuka ruang bagi gagasan untuk tumbuh.'),
+  ('Laut\nKetenangan', 'Emily St. John Mandel', 'Fiksi Ilmiah', 4.9, 'Buku Audio', 'cover-sea', 'Kisah lintas waktu yang menghubungkan seorang penulis, penyelidikan aneh, dan perubahan besar dalam kehidupan manusia.'),
+  ('Merajut\nRumput Manis', 'Robin Wall Kimmerer', 'Sejarah', 4.6, 'Fisik', 'cover-grass', 'Robin Wall Kimmerer merangkai pengetahuan botani dan kebijaksanaan masyarakat adat untuk mengajak pembaca membangun hubungan yang lebih baik dengan alam.'),
+  ('Separuh yang\nHilang', 'Brit Bennett', 'Biografi', 4.8, 'E-Book', 'cover-vanish', 'Sepasang saudari kembar memilih jalan hidup yang berbeda; kisah mereka menelusuri keluarga, identitas, dan rahasia yang bertahan lintas generasi.'),
+  ('Esok,\ndan Esok,\ndan Esok', 'Gabrielle Zevin', 'Novel Grafis', 4.9, 'Fisik', 'cover-tomorrow', 'Dua sahabat lama membangun karier dalam dunia gim, sambil menghadapi perubahan persahabatan, kehilangan, dan proses berkarya bersama.')
 ON DUPLICATE KEY UPDATE title = VALUES(title);
