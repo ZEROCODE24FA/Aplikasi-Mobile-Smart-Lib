@@ -1,46 +1,71 @@
 -- =====================================================
--- SmartLib UNS — Migrasi Database (Tahap 1)
+-- SmartLib UNS — Migrasi Database Lengkap (Semua Fitur)
 -- 
--- Jalankan SETELAH smartlib.sql dan admin.sql:
+-- Jalankan:
 --   mysql -u root -p < server/migrate.sql
 --
--- File ini menambahkan:
---   - Kolom 'stock' di tabel books
---   - Kolom 'phone' di tabel users
---   - Tabel 'loans' (peminjaman)
---   - Tabel 'fines' (denda)
---
--- Total tabel setelah migrasi: 5
---   users, books, admins, loans, fines
+-- Menjamin semua kolom & tabel (users, books, admins, loans, fines)
+-- tersinkronisasi 100% antara Front-End dan Back-End.
 -- =====================================================
 
 USE smartlib_uns;
 
--- -------------------------------------------------
--- 1. Tambah kolom 'stock' ke tabel books
---    Menyimpan jumlah eksemplar buku yang tersedia.
---    Default 1 supaya buku lama tetap valid.
--- -------------------------------------------------
-ALTER TABLE books ADD COLUMN stock INT UNSIGNED NOT NULL DEFAULT 1;
+-- 1. Kolom tambahan untuk tabel users
+SET @dbname = DATABASE();
+SET @tablename = "users";
 
--- -------------------------------------------------
--- 2. Tambah kolom 'phone' ke tabel users
---    Opsional, dipakai admin untuk menghubungi peminjam.
--- -------------------------------------------------
-ALTER TABLE users ADD COLUMN phone VARCHAR(20) NULL;
+-- Phone
+SET @columnname = "phone";
+SET @preparedStatement = (SELECT IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = @tablename AND COLUMN_NAME = @columnname) > 0,
+  "SELECT 1",
+  "ALTER TABLE users ADD COLUMN phone VARCHAR(24) NULL AFTER email;"
+));
+PREPARE stmt FROM @preparedStatement; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
--- -------------------------------------------------
+-- Library card (opsional)
+SET @columnname = "library_card";
+SET @preparedStatement = (SELECT IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = @tablename AND COLUMN_NAME = @columnname) > 0,
+  "SELECT 1",
+  "ALTER TABLE users ADD COLUMN library_card VARCHAR(40) NULL AFTER phone;"
+));
+PREPARE stmt FROM @preparedStatement; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 2. Kolom tambahan untuk tabel books
+SET @tablename = "books";
+
+-- Stock
+SET @columnname = "stock";
+SET @preparedStatement = (SELECT IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = @tablename AND COLUMN_NAME = @columnname) > 0,
+  "SELECT 1",
+  "ALTER TABLE books ADD COLUMN stock INT UNSIGNED NOT NULL DEFAULT 1;"
+));
+PREPARE stmt FROM @preparedStatement; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- Synopsis
+SET @columnname = "synopsis";
+SET @preparedStatement = (SELECT IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = @tablename AND COLUMN_NAME = @columnname) > 0,
+  "SELECT 1",
+  "ALTER TABLE books ADD COLUMN synopsis TEXT NULL;"
+));
+PREPARE stmt FROM @preparedStatement; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- PDF Data (E-Book)
+SET @columnname = "pdf_data";
+SET @preparedStatement = (SELECT IF(
+  (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = @dbname AND TABLE_NAME = @tablename AND COLUMN_NAME = @columnname) > 0,
+  "SELECT 1",
+  "ALTER TABLE books ADD COLUMN pdf_data LONGBLOB NULL;"
+));
+PREPARE stmt FROM @preparedStatement; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- Normalisasi format lama ke format baru Front-End: 'E-Book'
+UPDATE books SET format = 'E-Book' WHERE format = 'Buku Elektronik';
+
 -- 3. Tabel peminjaman (loans)
---
---    RELASI (Foreign Key):
---      loans.user_id  → users.id   (siapa yang pinjam)
---      loans.book_id  → books.id   (buku apa)
---      loans.admin_id → admins.id  (admin yang memproses)
---
---    STATUS:
---      'dipinjam'      → buku masih di tangan peminjam
---      'dikembalikan'  → buku sudah dikembalikan
--- -------------------------------------------------
 CREATE TABLE IF NOT EXISTS loans (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id     BIGINT UNSIGNED NOT NULL,
@@ -54,7 +79,6 @@ CREATE TABLE IF NOT EXISTS loans (
 
   PRIMARY KEY (id),
 
-  -- Foreign keys: relasi antar tabel
   CONSTRAINT fk_loans_user
     FOREIGN KEY (user_id)  REFERENCES users(id)  ON DELETE RESTRICT,
   CONSTRAINT fk_loans_book
@@ -62,26 +86,13 @@ CREATE TABLE IF NOT EXISTS loans (
   CONSTRAINT fk_loans_admin
     FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE RESTRICT,
 
-  -- Index: mempercepat query filter & pencarian
   INDEX idx_loans_status   (status),
   INDEX idx_loans_due_at   (due_at),
   INDEX idx_loans_user_id  (user_id),
   INDEX idx_loans_book_id  (book_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- -------------------------------------------------
 -- 4. Tabel denda (fines)
---
---    RELASI:
---      fines.loan_id → loans.id  (denda dari peminjaman mana)
---
---    UNIQUE KEY pada loan_id: satu peminjaman hanya bisa
---    punya satu catatan denda.
---
---    STATUS:
---      'belum_bayar' → denda belum dilunasi
---      'lunas'       → sudah dibayar
--- -------------------------------------------------
 CREATE TABLE IF NOT EXISTS fines (
   id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   loan_id    BIGINT UNSIGNED NOT NULL,

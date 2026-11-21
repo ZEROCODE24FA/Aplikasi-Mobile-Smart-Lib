@@ -71,7 +71,8 @@ export function createBookRoutes({ pool, requireAdmin }) {
       // LEFT JOIN artinya: tetap tampilkan buku meskipun tidak ada peminjaman.
       const [rows] = await pool.query(
         `SELECT b.id, b.title, b.author, b.genre, b.rating, b.format,
-                b.cover_class, b.stock,
+                b.cover_class, b.stock, b.synopsis,
+                (b.pdf_data IS NOT NULL AND OCTET_LENGTH(b.pdf_data) > 0) AS has_pdf,
                 COUNT(l.id) AS active_loans
          FROM books b
          LEFT JOIN loans l ON l.book_id = b.id AND l.status = 'dipinjam'
@@ -89,9 +90,11 @@ export function createBookRoutes({ pool, requireAdmin }) {
           author: b.author,
           genre: b.genre,
           rating: Number(b.rating),
-          format: b.format,
+          format: b.format === "Buku Elektronik" ? "E-Book" : b.format,
           coverClass: b.cover_class,
           stock: b.stock,
+          synopsis: b.synopsis || "",
+          hasPdf: Boolean(b.has_pdf),
           activeLoans: Number(b.active_loans),
           available: b.stock - Number(b.active_loans),
         })),
@@ -116,7 +119,7 @@ export function createBookRoutes({ pool, requireAdmin }) {
   // --------------------------------------------------
   router.post("/books", requireAdmin, async (request, response, next) => {
     try {
-      const { title, author, genre, rating, format, coverClass, stock } = request.body || {}
+      const { title, author, genre, rating, format, coverClass, stock, synopsis } = request.body || {}
 
       // --- Validasi input ---
       const errors = []
@@ -130,10 +133,13 @@ export function createBookRoutes({ pool, requireAdmin }) {
         errors.push("Genre wajib diisi.")
       }
 
-      const validFormats = ["Fisik", "Buku Elektronik", "Buku Audio"]
+      const validFormats = ["Fisik", "E-Book", "Buku Elektronik", "Buku Audio"]
       if (!validFormats.includes(format)) {
-        errors.push("Format harus Fisik, Buku Elektronik, atau Buku Audio.")
+        errors.push("Format harus Fisik, E-Book (atau Buku Elektronik), atau Buku Audio.")
       }
+
+      // Normalisasi format "Buku Elektronik" -> "E-Book"
+      const normalizedFormat = format === "Buku Elektronik" ? "E-Book" : format
 
       const ratingNum = Number(rating)
       if (isNaN(ratingNum) || ratingNum < 0 || ratingNum > 5) {
@@ -149,11 +155,13 @@ export function createBookRoutes({ pool, requireAdmin }) {
         return response.status(400).json({ message: errors.join(" ") })
       }
 
+      const cleanSynopsis = typeof synopsis === "string" ? synopsis.trim() : ""
+
       // --- Simpan ke database ---
       const [result] = await pool.execute(
-        `INSERT INTO books (title, author, genre, rating, format, cover_class, stock)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [title.trim(), author.trim(), genre.trim(), ratingNum, format, coverClass || "cover-midnight", stockNum],
+        `INSERT INTO books (title, author, genre, rating, format, cover_class, stock, synopsis)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [title.trim(), author.trim(), genre.trim(), ratingNum, normalizedFormat, coverClass || "cover-midnight", stockNum, cleanSynopsis],
       )
 
       response.status(201).json({
@@ -164,9 +172,10 @@ export function createBookRoutes({ pool, requireAdmin }) {
           author: author.trim(),
           genre: genre.trim(),
           rating: ratingNum,
-          format,
+          format: normalizedFormat,
           coverClass: coverClass || "cover-midnight",
           stock: stockNum,
+          synopsis: cleanSynopsis,
         },
       })
     } catch (error) {
@@ -190,7 +199,7 @@ export function createBookRoutes({ pool, requireAdmin }) {
         return response.status(400).json({ message: "ID buku tidak valid." })
       }
 
-      const { title, author, genre, rating, format, coverClass, stock } = request.body || {}
+      const { title, author, genre, rating, format, coverClass, stock, synopsis } = request.body || {}
 
       const errors = []
       if (!title || typeof title !== "string" || title.trim().length === 0) {
@@ -202,10 +211,12 @@ export function createBookRoutes({ pool, requireAdmin }) {
       if (!genre || typeof genre !== "string" || genre.trim().length === 0) {
         errors.push("Genre wajib diisi.")
       }
-      const validFormats = ["Fisik", "Buku Elektronik", "Buku Audio"]
+      const validFormats = ["Fisik", "E-Book", "Buku Elektronik", "Buku Audio"]
       if (!validFormats.includes(format)) {
-        errors.push("Format harus Fisik, Buku Elektronik, atau Buku Audio.")
+        errors.push("Format harus Fisik, E-Book (atau Buku Elektronik), atau Buku Audio.")
       }
+      const normalizedFormat = format === "Buku Elektronik" ? "E-Book" : format
+
       const ratingNum = Number(rating)
       if (isNaN(ratingNum) || ratingNum < 0 || ratingNum > 5) {
         errors.push("Rating harus antara 0 dan 5.")
@@ -218,11 +229,13 @@ export function createBookRoutes({ pool, requireAdmin }) {
         return response.status(400).json({ message: errors.join(" ") })
       }
 
+      const cleanSynopsis = typeof synopsis === "string" ? synopsis.trim() : ""
+
       const [result] = await pool.execute(
         `UPDATE books
-         SET title = ?, author = ?, genre = ?, rating = ?, format = ?, cover_class = ?, stock = ?
+         SET title = ?, author = ?, genre = ?, rating = ?, format = ?, cover_class = ?, stock = ?, synopsis = ?
          WHERE id = ?`,
-        [title.trim(), author.trim(), genre.trim(), ratingNum, format, coverClass || "cover-midnight", stockNum, bookId],
+        [title.trim(), author.trim(), genre.trim(), ratingNum, normalizedFormat, coverClass || "cover-midnight", stockNum, cleanSynopsis, bookId],
       )
 
       if (result.affectedRows === 0) {
@@ -237,9 +250,10 @@ export function createBookRoutes({ pool, requireAdmin }) {
           author: author.trim(),
           genre: genre.trim(),
           rating: ratingNum,
-          format,
+          format: normalizedFormat,
           coverClass: coverClass || "cover-midnight",
           stock: stockNum,
+          synopsis: cleanSynopsis,
         },
       })
     } catch (error) {
