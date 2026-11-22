@@ -1,3 +1,4 @@
+
 import "dotenv/config"
 import bcrypt from "bcryptjs"
 import express from "express"
@@ -15,6 +16,10 @@ import { createUserRoutes } from "./user-routes.js"
 const app = express()
 const port = Number(process.env.PORT || 3001)
 const jwtSecret = process.env.JWT_SECRET
+
+// Konfigurasi token khusus User
+const USER_AUDIENCE = "smartlib-user"
+const USER_TOKEN_TTL = "2h"
 
 if (!jwtSecret || jwtSecret.length < 32 || jwtSecret.startsWith("replace-")) {
   throw new Error(
@@ -63,6 +68,7 @@ app.get("/api/books", async (_request, response, next) => {
     const [rows] = await pool.query(
       "SELECT id, title, author, genre, rating, format, cover_class, synopsis, (pdf_data IS NOT NULL AND OCTET_LENGTH(pdf_data) > 0) AS has_pdf FROM books ORDER BY id",
     )
+
     const books = rows.map((book) => ({
       id: book.id,
       title: book.title,
@@ -89,6 +95,7 @@ app.get("/api/books", async (_request, response, next) => {
 
 app.get("/api/books/:id/pdf", async (request, response, next) => {
   const bookId = Number(request.params.id)
+
   if (!Number.isSafeInteger(bookId) || bookId < 1) {
     return response.status(400).json({ message: "ID buku tidak valid." })
   }
@@ -98,6 +105,7 @@ app.get("/api/books/:id/pdf", async (request, response, next) => {
       "SELECT format, pdf_data FROM books WHERE id = ? LIMIT 1",
       [bookId],
     )
+
     const book = rows[0]
 
     if (!book) {
@@ -139,12 +147,15 @@ app.use("/api/auth", authLimiter)
 app.post("/api/auth/register", async (request, response, next) => {
   try {
     const { firstName, lastName, email, password, phone } = request.body || {}
+
     const normalizedEmail =
       typeof email === "string" ? email.trim().toLowerCase() : ""
+
     const fullName = [firstName, lastName]
       .filter((name) => typeof name === "string")
       .map((name) => name.trim())
       .join(" ")
+
     const normalizedPhone = typeof phone === "string" ? phone.trim() : ""
 
     if (
@@ -163,19 +174,29 @@ app.post("/api/auth/register", async (request, response, next) => {
     }
 
     const passwordHash = await bcrypt.hash(password, 12)
+
     const [result] = await pool.execute(
       "INSERT INTO users (full_name, email, phone, password_hash) VALUES (?, ?, ?, ?)",
       [fullName, normalizedEmail, normalizedPhone, passwordHash],
     )
-    const token = jwt.sign({ sub: String(result.insertId) }, jwtSecret, {
-      expiresIn: "2h",
-    })
+
+    // Membuat token JWT khusus User
+    const token = jwt.sign(
+      { sub: String(result.insertId), role: "user" },
+      jwtSecret,
+      {
+        algorithm: "HS256",
+        audience: USER_AUDIENCE,
+        expiresIn: USER_TOKEN_TTL,
+      },
+    )
 
     response.status(201).json({ token })
   } catch (error) {
     if (error.code === "ER_DUP_ENTRY") {
       return response.status(409).json({ message: "Email sudah terdaftar." })
     }
+
     next(error)
   }
 })
@@ -183,6 +204,7 @@ app.post("/api/auth/register", async (request, response, next) => {
 app.post("/api/auth/login", async (request, response, next) => {
   try {
     const { email, password } = request.body || {}
+
     const normalizedEmail =
       typeof email === "string" ? email.trim().toLowerCase() : ""
 
@@ -196,6 +218,7 @@ app.post("/api/auth/login", async (request, response, next) => {
       "SELECT id, password_hash FROM users WHERE email = ? LIMIT 1",
       [normalizedEmail],
     )
+
     const user = rows[0]
 
     if (!user || !(await bcrypt.compare(password, user.password_hash))) {
@@ -204,33 +227,65 @@ app.post("/api/auth/login", async (request, response, next) => {
         .json({ message: "Email atau kata sandi salah." })
     }
 
-    const token = jwt.sign({ sub: String(user.id) }, jwtSecret, {
-      expiresIn: "2h",
-    })
+    // Membuat token JWT khusus User
+    const token = jwt.sign(
+      { sub: String(user.id), role: "user" },
+      jwtSecret,
+      {
+        algorithm: "HS256",
+        audience: USER_AUDIENCE,
+        expiresIn: USER_TOKEN_TTL,
+      },
+    )
+
     response.json({ token })
   } catch (error) {
     next(error)
   }
 })
 
+// Konfigurasi autentikasi Admin
 const adminAuth = createAdminAuth({ pool, jwtSecret })
-app.use("/api/admin", adminAuth.router)
-app.use("/api/admin", createBookRoutes({ pool, requireAdmin: adminAuth.requireAdmin }))
-app.use("/api/admin", createLoanRoutes({ pool, requireAdmin: adminAuth.requireAdmin }))
-app.use("/api/admin", createFineRoutes({ pool, requireAdmin: adminAuth.requireAdmin }))
-app.use("/api/admin", createDashboardRoutes({ pool, requireAdmin: adminAuth.requireAdmin }))
 
-// Endpoint khusus akun anggota/user (profil & rak buku pinjaman)
-app.use("/api/user", createUserRoutes({ pool, jwtSecret }))
+app.use("/api/admin", adminAuth.router)
+app.use(
+  "/api/admin",
+  createBookRoutes({ pool, requireAdmin: adminAuth.requireAdmin }),
+)
+app.use(
+  "/api/admin",
+  createLoanRoutes({ pool, requireAdmin: adminAuth.requireAdmin }),
+)
+app.use(
+  "/api/admin",
+  createFineRoutes({ pool, requireAdmin: adminAuth.requireAdmin }),
+)
+app.use(
+  "/api/admin",
+  createDashboardRoutes({ pool, requireAdmin: adminAuth.requireAdmin }),
+)
+
+// Endpoint khusus akun anggota/user
+app.use(
+  "/api/user",
+  createUserRoutes({
+    pool,
+    jwtSecret,
+    userAudience: USER_AUDIENCE,
+  }),
+)
 
 app.use((error, _request, response, next) => {
   console.error("API request failed:", error)
+
   if (response.headersSent) return next(error)
+
   response.status(500).json({ message: "Terjadi kesalahan pada server." })
 })
 
 try {
   await pool.query("SELECT 1")
+
   app.listen(port, () => {
     console.log(`SmartLib API berjalan di http://localhost:${port}`)
   })
