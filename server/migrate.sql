@@ -1,11 +1,17 @@
 -- =====================================================
--- SmartLib UNS — Migrasi Database Lengkap (Semua Fitur)
--- 
--- Jalankan:
---   mysql -u root -p < server/migrate.sql
+-- SmartLib UNS — Migrasi Database
 --
--- Menjamin semua kolom & tabel (users, books, admins, loans, fines)
--- tersinkronisasi 100% antara Front-End dan Back-End.
+-- Prasyarat:
+--   1. server/smartlib.sql sudah dijalankan.
+--   2. server/admin.sql sudah dijalankan.
+--
+-- Fungsi:
+--   Melengkapi kolom users dan books.
+--   Membuat tabel loans, fines, saved_books,
+-- dan reading_progress.
+--
+-- Jalankan:
+--   mysql -u root -p smartlib_uns < server/migrate.sql
 -- =====================================================
 
 USE smartlib_uns;
@@ -107,4 +113,51 @@ CREATE TABLE IF NOT EXISTS fines (
     FOREIGN KEY (loan_id) REFERENCES loans(id) ON DELETE CASCADE,
 
   UNIQUE KEY fines_loan_unique (loan_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+
+-- =====================================================
+-- 5. Tabel saved books / rak buku pribadi User
+-- =====================================================
+
+CREATE TABLE IF NOT EXISTS saved_books (
+  user_id BIGINT UNSIGNED NOT NULL,
+  book_id BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (user_id, book_id),
+
+  CONSTRAINT fk_saved_books_user
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+
+  CONSTRAINT fk_saved_books_book
+    FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
+
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- =====================================================
+-- 6. Tabel progres membaca E-Book User
+-- =====================================================
+
+CREATE TABLE IF NOT EXISTS reading_progress (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id BIGINT UNSIGNED NOT NULL,
+  book_id BIGINT UNSIGNED NOT NULL,
+  current_page INT UNSIGNED NOT NULL DEFAULT 1,
+  total_pages INT UNSIGNED NULL,
+  last_read_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ON UPDATE CURRENT_TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+
+  UNIQUE KEY uq_reading_progress_user_book (user_id, book_id),
+
+  CONSTRAINT fk_reading_progress_user
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+
+  CONSTRAINT fk_reading_progress_book
+    FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
