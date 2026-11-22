@@ -4,6 +4,7 @@
 // Endpoint:
 //   GET /api/user/me     → Profil anggota yang sedang login
 //   GET /api/user/loans  → Daftar buku yang sedang & pernah dipinjam oleh anggota ini
+//   GET /api/user/saved-books → Buku yang disimpan anggota
 //
 // Dilindungi oleh middleware requireUser yang memverifikasi
 // token JWT milik anggota (bukan admin).
@@ -30,19 +31,25 @@ export function createUserRoutes({ pool, jwtSecret }) {
       const token = header.startsWith("Bearer ") ? header.slice(7) : ""
 
       if (!token) {
-        return response.status(401).json({ message: "Silakan login terlebih dahulu." })
+        return response
+          .status(401)
+          .json({ message: "Silakan login terlebih dahulu." })
       }
 
       let payload
       try {
         payload = jwt.verify(token, jwtSecret, { algorithms: ["HS256"] })
       } catch {
-        return response.status(401).json({ message: "Sesi login tidak valid atau sudah berakhir." })
+        return response
+          .status(401)
+          .json({ message: "Sesi login tidak valid atau sudah berakhir." })
       }
 
       // Pastikan bukan token admin (token admin memiliki audience atau role admin)
       if (payload.role === "admin") {
-        return response.status(403).json({ message: "Endpoint ini khusus untuk akun anggota perpustakaan." })
+        return response.status(403).json({
+          message: "Endpoint ini khusus untuk akun anggota perpustakaan.",
+        })
       }
 
       // Ambil data user dari database
@@ -52,7 +59,9 @@ export function createUserRoutes({ pool, jwtSecret }) {
       )
 
       if (!rows[0]) {
-        return response.status(401).json({ message: "Akun pengguna tidak ditemukan." })
+        return response
+          .status(401)
+          .json({ message: "Akun pengguna tidak ditemukan." })
       }
 
       request.user = rows[0]
@@ -131,7 +140,10 @@ export function createUserRoutes({ pool, jwtSecret }) {
         let dueLabel = ""
         let isOverdue = false
         if (r.status === "dipinjam" && dueAt) {
-          const diffDays = Math.round((new Date(dueAt + "T00:00:00") - new Date(today + "T00:00:00")) / 86400000)
+          const diffDays = Math.round(
+            (new Date(dueAt + "T00:00:00") - new Date(today + "T00:00:00")) /
+              86400000,
+          )
           if (diffDays < 0) {
             dueLabel = `Terlambat ${Math.abs(diffDays)} hari`
             isOverdue = true
@@ -171,6 +183,83 @@ export function createUserRoutes({ pool, jwtSecret }) {
       next(error)
     }
   })
+
+  router.get("/saved-books", requireUser, async (request, response, next) => {
+    try {
+      const [rows] = await pool.execute(
+        `SELECT b.id, b.title, b.author, b.genre, b.rating, b.format,
+                b.cover_class, b.synopsis,
+                (b.pdf_data IS NOT NULL AND OCTET_LENGTH(b.pdf_data) > 0) AS has_pdf
+         FROM saved_books sb
+         JOIN books b ON b.id = sb.book_id
+         WHERE sb.user_id = ?
+         ORDER BY sb.created_at DESC`,
+        [request.user.id],
+      )
+
+      response.json({
+        books: rows.map((book) => ({
+          id: book.id,
+          title: book.title,
+          author: book.author,
+          genre: book.genre,
+          rating: Number(book.rating).toFixed(1),
+          type: book.format,
+          className: book.cover_class,
+          synopsis: book.synopsis || "",
+          hasPdf: Boolean(book.has_pdf),
+        })),
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post("/saved-books", requireUser, async (request, response, next) => {
+    const bookId = Number(request.body?.bookId)
+    if (!Number.isSafeInteger(bookId) || bookId < 1) {
+      return response.status(400).json({ message: "ID buku tidak valid." })
+    }
+
+    try {
+      const [books] = await pool.execute(
+        "SELECT id FROM books WHERE id = ? LIMIT 1",
+        [bookId],
+      )
+      if (!books[0]) {
+        return response.status(404).json({ message: "Buku tidak ditemukan." })
+      }
+
+      await pool.execute(
+        "INSERT IGNORE INTO saved_books (user_id, book_id) VALUES (?, ?)",
+        [request.user.id, bookId],
+      )
+      response.status(201).json({ saved: true })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.delete(
+    "/saved-books/:bookId",
+    requireUser,
+    async (request, response, next) => {
+      const bookId = Number(request.params.bookId)
+      if (!Number.isSafeInteger(bookId) || bookId < 1) {
+        return response.status(400).json({ message: "ID buku tidak valid." })
+      }
+
+      try {
+        await pool.execute(
+          "DELETE FROM saved_books WHERE user_id = ? AND book_id = ?",
+          [request.user.id, bookId],
+        )
+        response.json({ saved: false })
+      } catch (error) {
+        next(error)
+      }
+    },
+  )
 
   return router
 }

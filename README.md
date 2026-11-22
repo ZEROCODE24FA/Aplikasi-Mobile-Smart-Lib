@@ -26,11 +26,15 @@ Aplikasi perpustakaan dengan frontend React + Vite, API Node.js + Express, dan d
 
    Perintah ini menggunakan akun administratif MariaDB lokal. Untuk MySQL, gunakan `mysql < server/smartlib.sql` dengan akun yang memiliki izin membuat database dan tabel.
 
-   Jika database sudah dibuat dari versi sebelumnya, jalankan migrasi satu kali:
+   Siapkan tabel akun admin dan pinjaman agar halaman anggota dapat memuat profil serta aktivitas dari database:
 
    ```bash
-   sudo mariadb < server/migrations/001_phone_and_ebook_details.sql
+   sudo mariadb < server/admin.sql
+   sudo mariadb < server/migrations/002_loans_and_fines.sql
+   sudo mariadb < server/migrations/003_saved_books.sql
    ```
+
+   Untuk database lama yang belum memiliki kolom telepon dan data E-Book, jalankan juga migrasi `001_phone_and_ebook_details.sql` sebelum migrasi `002`. Jangan jalankan migrasi `001` pada database baru karena kolom tersebut sudah dibuat oleh skema utama.
 
 3. Simpan file PDF E-Book di kolom `books.pdf_data` sebagai data biner. API menyajikannya melalui `/api/books/:id/pdf`; PDF hanya dapat dibaca untuk buku berformat `E-Book`.
 
