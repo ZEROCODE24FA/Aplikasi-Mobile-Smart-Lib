@@ -1,3 +1,4 @@
+
 import { ReactNode, useEffect, useState } from "react";
 import { AdminProfile } from "../auth";
 import { daysLate, listLoans } from "../data";
@@ -8,6 +9,8 @@ export const PAGES: { id: string; label: string; icon: IconName }[] = [
   { id: "buku", label: "Kelola Buku", icon: "book" },
   { id: "peminjaman", label: "Peminjaman", icon: "loan" },
   { id: "terlambat", label: "Terlambat", icon: "alert" },
+  { id: "denda", label: "Manajemen Denda", icon: "alert" },
+  { id: "pengguna", label: "Manajemen Pengguna", icon: "users" },
 ];
 
 export default function Layout({
@@ -26,7 +29,9 @@ export default function Layout({
   const [lateCount, setLateCount] = useState<number | null>(null);
 
   useEffect(() => {
-    listLoans().then((l) => setLateCount(l.filter((x) => daysLate(x.dueAt) > 0).length));
+    listLoans().then((l) =>
+      setLateCount(l.filter((x) => daysLate(x.dueAt) > 0).length),
+    );
   }, []);
 
   const initials = admin.name
@@ -42,6 +47,7 @@ export default function Layout({
           <span className="adm-brand__logo">S</span>
           <span className="adm-brand__name">SmartLib UNS</span>
         </a>
+
         <span className="dash-side__tag">Panel admin</span>
 
         <nav className="dash-nav" aria-label="Menu admin">
@@ -54,7 +60,9 @@ export default function Layout({
             >
               <Icon name={p.icon} size={17} />
               <span>{p.label}</span>
-              {p.id === "terlambat" && lateCount ? <b>{lateCount}</b> : null}
+              {p.id === "terlambat" && lateCount ? (
+                <b>{lateCount}</b>
+              ) : null}
             </button>
           ))}
         </nav>
@@ -67,6 +75,7 @@ export default function Layout({
               <small>{admin.email}</small>
             </div>
           </div>
+
           <button className="dash-logout" onClick={onLogout}>
             <Icon name="logout" /> Keluar
           </button>
