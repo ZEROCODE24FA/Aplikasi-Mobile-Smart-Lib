@@ -183,6 +183,28 @@ type CatalogBook = {
   hasPdf: boolean
 }
 
+type MemberProfile = {
+  id: number
+  fullName: string
+  email: string
+  phone: string
+  libraryCard: string
+  memberSince: string | null
+  stats: {
+    activeLoans: number
+    returnedLoans: number
+  }
+}
+
+type MemberLoan = {
+  id: number
+  status: string
+  dueAt: string | null
+  dueLabel: string
+  isOverdue: boolean
+  book: Pick<CatalogBook, "id" | "title" | "author" | "genre" | "type" | "className">
+}
+
 type AuthResponse = {
   token: string
 }
@@ -438,15 +460,33 @@ function AuthView({
 
 function Dashboard({
   isSignedIn,
+  profile,
+  loans,
   savedBooks,
+  loading,
+  error,
+  onRetry,
   onNavigate,
   onSignOut,
+  onOpenBook,
+  onRemoveSaved,
 }: {
   isSignedIn: boolean
+  profile: MemberProfile | null
+  loans: MemberLoan[]
   savedBooks: CatalogBook[]
+  loading: boolean
+  error: string
+  onRetry: () => void
   onNavigate: (view: View) => void
   onSignOut: () => void
+  onOpenBook: (book: CatalogBook) => void
+  onRemoveSaved: (book: CatalogBook) => void
 }) {
+  const [activeTab, setActiveTab] = useState<"overview" | "shelf" | "profile">(
+    "overview",
+  )
+
   if (!isSignedIn) {
     return (
       <main className="dashboard-page guest-dashboard">
@@ -478,7 +518,11 @@ function Dashboard({
             <div className="guest-dashboard-art" aria-hidden="true">
               <BookCover book={covers[2]} />
               <BookCover book={covers[1]} />
-              <span>SMARTLIB<br />UNS</span>
+              <span>
+                SMARTLIB
+                <br />
+                UNS
+              </span>
             </div>
           </div>
           <div className="guest-dashboard-benefits">
@@ -519,30 +563,20 @@ function Dashboard({
           <span className="sidebar-label">AKUN PERPUSTAKAAN</span>
           <nav>
             <button
-              className="active"
-              onClick={() =>
-                document
-                  .querySelector("#dashboard-overview")
-                  ?.scrollIntoView({ behavior: "smooth" })
-              }
+              className={activeTab === "overview" ? "active" : ""}
+              onClick={() => setActiveTab("overview")}
             >
               <Icon name="sparkle" size={17} /> Ringkasan
             </button>
             <button
-              onClick={() =>
-                document
-                  .querySelector("#dashboard-shelf")
-                  ?.scrollIntoView({ behavior: "smooth" })
-              }
+              className={activeTab === "shelf" ? "active" : ""}
+              onClick={() => setActiveTab("shelf")}
             >
               <Icon name="book" size={17} /> Rak saya
             </button>
             <button
-              onClick={() =>
-                document
-                  .querySelector("#member-card")
-                  ?.scrollIntoView({ behavior: "smooth" })
-              }
+              className={activeTab === "profile" ? "active" : ""}
+              onClick={() => setActiveTab("profile")}
             >
               <Icon name="card" size={17} /> Info pengguna
             </button>
@@ -552,108 +586,212 @@ function Dashboard({
           <Icon name="logout" size={17} /> Keluar
         </button>
       </aside>
-      <section className="dashboard-content" id="dashboard-overview">
-        <div className="dashboard-welcome">
-          <div>
-            <p className="eyebrow">
-              <span /> SENIN, 21 OKTOBER
-            </p>
-            <h1>
-              Selamat siang, <em>Alex.</em>
-            </h1>
-            <p>Berikut aktivitas di rak bukumu hari ini.</p>
+      <section className="dashboard-content">
+        {loading ? (
+          <p className="dashboard-state">Memuat data akun...</p>
+        ) : error ? (
+          <div className="dashboard-state dashboard-state-error" role="alert">
+            <p>{error}</p>
+            <button onClick={onRetry}>Coba lagi</button>
           </div>
-          <button onClick={() => onNavigate("home")}>
-            Jelajahi katalog <Icon name="arrow" size={17} />
-          </button>
-        </div>
-        <div className="dashboard-stats">
-          <article>
-            <span>PINJAMAN AKTIF</span>
-            <strong>03</strong>
-            <p>1 segera jatuh tempo</p>
-          </article>
-          <article>
-            <span>BUKU DIPESAN</span>
-            <strong>02</strong>
-            <p>Siap diambil</p>
-          </article>
-          <article>
-            <span>BUKU DIBACA</span>
-            <strong>18</strong>
-            <p>+3 bulan ini</p>
-          </article>
-          <article className="member-card" id="member-card">
-            <div>
-              <span>ANGGOTA SMARTLIB UNS</span>
-              <b>SL</b>
-            </div>
-            <strong>Alex Morgan</strong>
-            <p>•••• 4821 · Anggota sejak 2018</p>
-          </article>
-        </div>
-        <div className="dashboard-grid">
-          <section className="current-loans" id="dashboard-shelf">
-            <div className="widget-head">
+        ) : profile ? (
+          <>
+            <div className="dashboard-welcome">
               <div>
-                <span>KOLEKSI TERSIMPAN</span>
-                <h2>Buku di rakmu.</h2>
-              </div>
-              <button onClick={() => onNavigate("home")}>Jelajahi katalog →</button>
-            </div>
-            <div className="loan-list">
-              {savedBooks.length ? (
-                savedBooks.map((book) => (
-                  <article key={book.id}>
-                    <BookCover book={book} small />
-                    <div className="loan-copy">
-                      <span>{book.type}</span>
-                      <h3>{book.title.replace(/\n/g, " ")}</h3>
-                      <p>{book.author}</p>
-                    </div>
-                  </article>
-                ))
-              ) : (
-                <p className="shelf-empty">
-                  Rakmu masih kosong. Simpan buku dari katalog untuk
-                  menemukannya lagi di sini.
+                <p className="eyebrow">
+                  <span />{" "}
+                  {new Intl.DateTimeFormat("id-ID", {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  }).format(new Date())}
                 </p>
+                <h1>
+                  Halo, <em>{profile.fullName.split(" ")[0]}.</em>
+                </h1>
+                <p>
+                  {activeTab === "overview"
+                    ? "Ringkasan aktivitas akun perpustakaanmu."
+                    : activeTab === "shelf"
+                      ? "Koleksi buku yang kamu simpan."
+                      : "Informasi akun perpustakaanmu."}
+                </p>
+              </div>
+              {activeTab !== "profile" && (
+                <button onClick={() => onNavigate("home")}>
+                  Jelajahi katalog <Icon name="arrow" size={17} />
+                </button>
               )}
             </div>
-          </section>
-          <div className="dashboard-side-widgets">
-            <section className="pickup-widget">
-              <span>SIAP DIAMBIL</span>
-              <div className="pickup-book">
-                <BookCover book={covers[0]} small />
-                <div>
-                  <h3>Perpustakaan Tengah Malam</h3>
-                  <p>Matt Haig</p>
+
+            {activeTab === "overview" && (
+              <>
+                <div className="dashboard-stats">
+                  <article>
+                    <span>PINJAMAN AKTIF</span>
+                    <strong>{profile.stats.activeLoans}</strong>
+                  </article>
+                  <article>
+                    <span>BUKU DI RAK</span>
+                    <strong>{savedBooks.length}</strong>
+                  </article>
+                  <article>
+                    <span>SUDAH DIKEMBALIKAN</span>
+                    <strong>{profile.stats.returnedLoans}</strong>
+                  </article>
                 </div>
-              </div>
-              <div className="pickup-place">
-                <Icon name="book" size={17} />
-                <div>
-                  <b>UPT Perpustakaan UNS</b>
-                  <p>Disimpan hingga 25 Okt</p>
+                <section className="current-loans dashboard-panel">
+                  <div className="widget-head">
+                    <div>
+                      <span>DATA DARI PERPUSTAKAAN</span>
+                      <h2>Pinjaman aktif</h2>
+                    </div>
+                    <button onClick={() => setActiveTab("shelf")}>
+                      Buka rak saya →
+                    </button>
+                  </div>
+                  <div className="loan-list">
+                    {loans.filter((loan) => loan.status === "dipinjam")
+                      .length ? (
+                      loans
+                        .filter((loan) => loan.status === "dipinjam")
+                        .map((loan) => (
+                          <article key={loan.id}>
+                            <BookCover
+                              book={{ ...covers[0], ...loan.book }}
+                              small
+                            />
+                            <div className="loan-copy">
+                              <span>{loan.book.type}</span>
+                              <h3>{loan.book.title.replace(/\n/g, " ")}</h3>
+                              <p>{loan.book.author}</p>
+                              <div className="progress-meta">
+                                <span>
+                                  {loan.dueAt
+                                    ? `Jatuh tempo ${new Intl.DateTimeFormat(
+                                        "id-ID",
+                                      ).format(
+                                        new Date(`${loan.dueAt}T00:00:00`),
+                                      )}`
+                                    : "Tanggal jatuh tempo belum tersedia"}
+                                </span>
+                                {loan.dueLabel && (
+                                  <b
+                                    className={loan.isOverdue ? "overdue" : ""}
+                                  >
+                                    {loan.dueLabel}
+                                  </b>
+                                )}
+                              </div>
+                            </div>
+                          </article>
+                        ))
+                    ) : (
+                      <p className="shelf-empty">
+                        Tidak ada peminjaman aktif di akunmu.
+                      </p>
+                    )}
+                  </div>
+                </section>
+              </>
+            )}
+
+            {activeTab === "shelf" && (
+              <section className="current-loans dashboard-panel">
+                <div className="widget-head">
+                  <div>
+                    <span>KOLEKSI TERSIMPAN</span>
+                    <h2>Buku di rakmu</h2>
+                  </div>
+                  <button onClick={() => onNavigate("home")}>
+                    Jelajahi katalog →
+                  </button>
                 </div>
-              </div>
-              <button>Lihat detail pengambilan</button>
-            </section>
-            <section className="goal-widget">
-              <div>
-                <span>TARGET BACA 2025</span>
-                <strong>
-                  18 <i>/ 24</i>
-                </strong>
-              </div>
-              <div className="goal-ring">
-                <b>75%</b>
-              </div>
-              <p>6 buku lagi untuk mencapai targetmu.</p>
-            </section>
-          </div>
-        </div>
+                {savedBooks.length ? (
+                  <div className="dashboard-saved-grid">
+                    {savedBooks.map((book) => (
+                      <article className="dashboard-saved-book" key={book.id}>
+                        <button
+                          className="dashboard-saved-cover"
+                          onClick={() => onOpenBook(book)}
+                          aria-label={`Buka ${book.title.replace(/\n/g, " ")}`}
+                        >
+                          <BookCover book={book} small />
+                        </button>
+                        <div>
+                          <span>
+                            {book.type === "E-Book"
+                              ? book.hasPdf
+                                ? "E-Book · Bisa dibaca online"
+                                : "E-Book · PDF belum tersedia"
+                              : book.type}
+                          </span>
+                          <h3>{book.title.replace(/\n/g, " ")}</h3>
+                          <p>{book.author}</p>
+                          <button
+                            className="dashboard-remove-book"
+                            onClick={() => onRemoveSaved(book)}
+                          >
+                            Hapus dari rak
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="dashboard-empty">
+                    <p>Rakmu masih kosong. Simpan buku dari katalog.</p>
+                    <button onClick={() => onNavigate("home")}>
+                      Jelajahi katalog <Icon name="arrow" size={16} />
+                    </button>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {activeTab === "profile" && (
+              <section className="current-loans dashboard-panel account-panel">
+                <div className="widget-head">
+                  <div>
+                    <span>ANGGOTA SMARTLIB UNS</span>
+                    <h2>Info pengguna</h2>
+                  </div>
+                </div>
+                <dl>
+                  <div>
+                    <dt>Nama lengkap</dt>
+                    <dd>{profile.fullName}</dd>
+                  </div>
+                  <div>
+                    <dt>Alamat email</dt>
+                    <dd>{profile.email}</dd>
+                  </div>
+                  <div>
+                    <dt>Nomor telepon</dt>
+                    <dd>{profile.phone || "Belum diisi"}</dd>
+                  </div>
+                  <div>
+                    <dt>Nomor kartu perpustakaan</dt>
+                    <dd>{profile.libraryCard || "Belum terdaftar"}</dd>
+                  </div>
+                  <div>
+                    <dt>Anggota sejak</dt>
+                    <dd>
+                      {profile.memberSince
+                        ? new Intl.DateTimeFormat("id-ID", {
+                            day: "numeric",
+                            month: "long",
+                            year: "numeric",
+                          }).format(new Date(`${profile.memberSince}T00:00:00`))
+                        : "Data belum tersedia"}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+            )}
+          </>
+        ) : null}
       </section>
     </main>
   )
@@ -673,6 +811,12 @@ export default function App() {
   )
   const signedIn = Boolean(authToken)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [memberProfile, setMemberProfile] = useState<MemberProfile | null>(null)
+  const [memberLoans, setMemberLoans] = useState<MemberLoan[]>([])
+  const [dashboardLoading, setDashboardLoading] = useState(false)
+  const [dashboardError, setDashboardError] = useState("")
+  const [dashboardReloadKey, setDashboardReloadKey] = useState(0)
+  const [savingBookIds, setSavingBookIds] = useState<number[]>([])
   const [books, setBooks] = useState<CatalogBook[]>([])
   const [booksLoading, setBooksLoading] = useState(true)
   const [booksError, setBooksError] = useState("")
@@ -733,11 +877,89 @@ export default function App() {
     }
   }, [])
 
+  useEffect(() => {
+    if (!authToken) {
+      setMemberProfile(null)
+      setMemberLoans([])
+      setSaved([])
+      setDashboardError("")
+      setDashboardLoading(false)
+      return
+    }
+
+    const controller = new AbortController()
+    let active = true
+    setDashboardLoading(true)
+    setDashboardError("")
+
+    async function loadMemberData() {
+      try {
+        const headers = { Authorization: `Bearer ${authToken}` }
+        const responses = await Promise.all([
+          fetch("/api/user/me", { headers, signal: controller.signal }),
+          fetch("/api/user/loans", { headers, signal: controller.signal }),
+          fetch("/api/user/saved-books", {
+            headers,
+            signal: controller.signal,
+          }),
+        ])
+        const [profileResult, loansResult, savedResult] = await Promise.all(
+          responses.map((response) => response.json()),
+        )
+
+        if (responses.some((response) => response.status === 401)) {
+          sessionStorage.removeItem("smartlib-token")
+          setAuthToken("")
+          throw new Error("Sesi login berakhir. Silakan masuk kembali.")
+        }
+
+        const failedResponseIndex = responses.findIndex(
+          (response) => !response.ok,
+        )
+        if (failedResponseIndex >= 0) {
+          const result = [profileResult, loansResult, savedResult][
+            failedResponseIndex
+          ]
+          throw new Error(result.message || "Data akun tidak dapat dimuat.")
+        }
+
+        if (!active) return
+        setMemberProfile(profileResult.user)
+        setMemberLoans(loansResult.loans)
+        setSaved(savedResult.books.map((book: CatalogBook) => book.id))
+      } catch (requestError) {
+        if (
+          active &&
+          !(
+            requestError instanceof DOMException &&
+            requestError.name === "AbortError"
+          )
+        ) {
+          setDashboardError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Tidak dapat menghubungi server.",
+          )
+        }
+      } finally {
+        if (active) setDashboardLoading(false)
+      }
+    }
+
+    void loadMemberData()
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [authToken, dashboardReloadKey])
+
   const filtered = useMemo(
     () =>
       books.filter((book) => {
         const genreMatch = activeGenre === "Semua" || book.genre === activeGenre
-        const formatMatch = digital ? book.type === "E-Book" : true
+        const formatMatch = digital
+          ? book.type === "E-Book" && book.hasPdf
+          : true
         const term = query.toLowerCase()
         const searchMatch =
           !term ||
@@ -750,18 +972,72 @@ export default function App() {
   )
   const savedBooks = books.filter((book) => saved.includes(book.id))
 
+  function showToast(message: string) {
+    setToast(message)
+    window.setTimeout(() => setToast(""), 2800)
+  }
+
+  async function persistSavedBook(
+    bookId: number,
+    token: string,
+    shouldSave: boolean,
+  ) {
+    setSavingBookIds((current) =>
+      current.includes(bookId) ? current : [...current, bookId],
+    )
+
+    try {
+      const response = await fetch(
+        shouldSave
+          ? "/api/user/saved-books"
+          : `/api/user/saved-books/${bookId}`,
+        {
+          method: shouldSave ? "POST" : "DELETE",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            ...(shouldSave ? { "Content-Type": "application/json" } : {}),
+          },
+          ...(shouldSave ? { body: JSON.stringify({ bookId }) } : {}),
+        },
+      )
+      const result = await response.json()
+      if (!response.ok) {
+        if (response.status === 401) {
+          sessionStorage.removeItem("smartlib-token")
+          setAuthToken("")
+        }
+        throw new Error(result.message || "Rak buku tidak dapat diperbarui.")
+      }
+
+      setSaved((current) =>
+        shouldSave
+          ? current.includes(bookId)
+            ? current
+            : [...current, bookId]
+          : current.filter((id) => id !== bookId),
+      )
+      setDashboardReloadKey((current) => current + 1)
+      showToast(shouldSave ? "Buku disimpan ke rak." : "Buku dihapus dari rak.")
+    } catch (requestError) {
+      showToast(
+        requestError instanceof Error
+          ? requestError.message
+          : "Tidak dapat menghubungi server.",
+      )
+    } finally {
+      setSavingBookIds((current) => current.filter((id) => id !== bookId))
+    }
+  }
+
   function toggleSavedBook(book: CatalogBook) {
     if (!signedIn) {
       setPendingSaveId(book.id)
+      closeBookDetails()
       setView("login")
       return
     }
 
-    setSaved((current) =>
-      current.includes(book.id)
-        ? current.filter((id) => id !== book.id)
-        : [...current, book.id],
-    )
+    void persistSavedBook(book.id, authToken, !saved.includes(book.id))
   }
 
   function closeBookDetails() {
@@ -830,6 +1106,12 @@ export default function App() {
     "Sejarah",
     "Pengembangan Diri",
   ]
+  const memberInitials =
+    memberProfile?.fullName
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || "")
+      .join("") || "SL"
 
   return (
     <div className="page-shell">
@@ -859,7 +1141,12 @@ export default function App() {
               <BookCover book={selectedBook} small />
               <div>
                 <p className="eyebrow">
-                  <span /> {selectedBook.type}
+                  <span />{" "}
+                  {selectedBook.type === "E-Book"
+                    ? selectedBook.hasPdf
+                      ? "E-BOOK · BISA DIBACA ONLINE"
+                      : "E-BOOK · PDF BELUM TERSEDIA"
+                    : selectedBook.type}
                 </p>
                 <h2 id="book-dialog-title">
                   {selectedBook.title.replace(/\n/g, " ")}
@@ -870,6 +1157,22 @@ export default function App() {
             <div className="book-dialog-content">
               <h3>Sinopsis</h3>
               <p>{selectedBook.synopsis || "Sinopsis buku belum tersedia."}</p>
+              <button
+                className={`book-dialog-save ${
+                  saved.includes(selectedBook.id) ? "saved" : ""
+                }`}
+                onClick={() => toggleSavedBook(selectedBook)}
+                disabled={savingBookIds.includes(selectedBook.id)}
+              >
+                <Icon name="bookmark" size={16} />
+                {savingBookIds.includes(selectedBook.id)
+                  ? "Menyimpan..."
+                  : saved.includes(selectedBook.id)
+                    ? "Hapus dari rak"
+                    : signedIn
+                      ? "Simpan ke rak saya"
+                      : "Masuk untuk menyimpan ke rak"}
+              </button>
               {selectedBook.type === "E-Book" ? (
                 selectedBook.hasPdf ? (
                   <>
@@ -982,15 +1285,15 @@ export default function App() {
               signedIn ? setProfileOpen(!profileOpen) : setView("dashboard")
             }
           >
-            {signedIn ? "AM" : <Icon name="user" size={16} />}
+            {signedIn ? memberInitials : <Icon name="user" size={16} />}
           </button>
           {signedIn && profileOpen && (
             <div className="profile-menu">
               <div className="profile-menu-user">
-                <span>AM</span>
+                <span>{memberInitials}</span>
                 <div>
-                  <strong>Alex Morgan</strong>
-                  <small>alex@example.com</small>
+                  <strong>{memberProfile?.fullName || "Memuat akun..."}</strong>
+                  <small>{memberProfile?.email || ""}</small>
                 </div>
               </div>
               <button
@@ -1024,7 +1327,6 @@ export default function App() {
                 onClick={() => {
                   sessionStorage.removeItem("smartlib-token")
                   setAuthToken("")
-                  setSaved([])
                   setPendingSaveId(null)
                   setProfileOpen(false)
                   setView("home")
@@ -1056,11 +1358,7 @@ export default function App() {
             sessionStorage.setItem("smartlib-token", auth.token)
             setAuthToken(auth.token)
             if (pendingSaveId !== null) {
-              setSaved((current) =>
-                current.includes(pendingSaveId)
-                  ? current
-                  : [...current, pendingSaveId],
-              )
+              void persistSavedBook(pendingSaveId, auth.token, true)
               setPendingSaveId(null)
             }
             setView("dashboard")
@@ -1069,12 +1367,20 @@ export default function App() {
       ) : view === "dashboard" ? (
         <Dashboard
           isSignedIn={signedIn}
+          profile={memberProfile}
+          loans={memberLoans}
           savedBooks={savedBooks}
+          loading={dashboardLoading}
+          error={dashboardError}
+          onRetry={() => setDashboardReloadKey((current) => current + 1)}
           onNavigate={setView}
+          onOpenBook={openBookDetails}
+          onRemoveSaved={(book) =>
+            void persistSavedBook(book.id, authToken, false)
+          }
           onSignOut={() => {
             sessionStorage.removeItem("smartlib-token")
             setAuthToken("")
-            setSaved([])
             setPendingSaveId(null)
             setView("home")
           }}
@@ -1118,8 +1424,8 @@ export default function App() {
                     <Icon name="sparkle" size={18} />
                   </div>
                   <div>
-                    <span>SELAMAT SIANG, ALEX</span>
-                    <strong>Kami menemukan 12 buku baru untukmu</strong>
+                    <span>REKOMENDASI SMARTLIB</span>
+                    <strong>Temukan bacaan baru dari katalog kami</strong>
                   </div>
                   <button aria-label="Lihat rekomendasi">
                     <Icon name="arrow" size={18} />
@@ -1263,6 +1569,7 @@ export default function App() {
                             saved.includes(book.id) ? "saved" : ""
                           }`}
                           onClick={() => toggleSavedBook(book)}
+                          disabled={savingBookIds.includes(book.id)}
                           aria-label={
                             saved.includes(book.id)
                               ? "Hapus buku dari rak"
@@ -1355,7 +1662,13 @@ export default function App() {
                       <BookCover book={book} small />
                       <div className="shelf-details">
                         <div className="shelf-top">
-                          <span>{book.type}</span>
+                          <span>
+                            {book.type === "E-Book"
+                              ? book.hasPdf
+                                ? "E-Book · Online"
+                                : "E-Book · PDF belum ada"
+                              : book.type}
+                          </span>
                           <span aria-hidden="true">•••</span>
                         </div>
                         <h3>{book.title.replace(/\n/g, " ")}</h3>
@@ -1434,14 +1747,8 @@ export default function App() {
               </div>
               <div className="footer-col">
                 <h4>Perpustakaanmu</h4>
-                <button
-                  onClick={() => setView("dashboard")}
-                >
-                  Akun saya
-                </button>
-                <button
-                  onClick={() => setView("dashboard")}
-                >
+                <button onClick={() => setView("dashboard")}>Akun saya</button>
+                <button onClick={() => setView("dashboard")}>
                   Pinjaman & pesanan
                 </button>
                 <button onClick={() => setView("register")}>

@@ -1,23 +1,51 @@
 
+// =====================================================
+// SmartLib UNS — Endpoint Sisi Anggota/User
+//
+// Endpoint:
+//   GET    /api/user/me
+//   GET    /api/user/loans
+//   GET    /api/user/saved-books
+//   POST   /api/user/saved-books
+//   DELETE /api/user/saved-books/:bookId
+//
+// Seluruh endpoint dilindungi middleware requireUser.
+// =====================================================
+
 import express from "express"
 import jwt from "jsonwebtoken"
 
-// Helper: konversi DATE dari MySQL ke string "YYYY-MM-DD"
+// Helper: konversi DATE MySQL menjadi string YYYY-MM-DD
 function toDateString(value) {
   if (!value) return null
-  if (typeof value === "string") return value.slice(0, 10)
-  if (value instanceof Date) return value.toISOString().slice(0, 10)
+
+  if (typeof value === "string") {
+    return value.slice(0, 10)
+  }
+
+  if (value instanceof Date) {
+    return value.toISOString().slice(0, 10)
+  }
+
   return String(value)
 }
 
 export function createUserRoutes({ pool, jwtSecret, userAudience }) {
   const router = express.Router()
 
-  // Middleware autentikasi khusus anggota
+  // ===================================================
+  // AUTHENTICATION MIDDLEWARE
+  // Memastikan hanya anggota dengan token valid
+  // yang dapat mengakses endpoint User.
+  // ===================================================
+
   async function requireUser(request, response, next) {
     try {
       const header = request.headers.authorization || ""
-      const token = header.startsWith("Bearer ") ? header.slice(7).trim() : ""
+
+      const token = header.startsWith("Bearer ")
+        ? header.slice(7).trim()
+        : ""
 
       if (!token) {
         return response.status(401).json({
@@ -38,7 +66,7 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
         })
       }
 
-      // Pastikan token benar-benar milik anggota/User
+      // Pastikan token benar-benar milik anggota.
       if (payload.role !== "user") {
         return response.status(403).json({
           message:
@@ -46,9 +74,18 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
         })
       }
 
-      // Ambil data User dari database
+      // Mengambil data anggota berdasarkan ID dalam JWT.
       const [rows] = await pool.execute(
-        "SELECT id, full_name, email, library_card, phone, created_at FROM users WHERE id = ? LIMIT 1",
+        `SELECT
+           id,
+           full_name,
+           email,
+           library_card,
+           phone,
+           created_at
+         FROM users
+         WHERE id = ?
+         LIMIT 1`,
         [payload.sub],
       )
 
@@ -59,25 +96,28 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
       }
 
       request.user = rows[0]
+
       next()
     } catch (error) {
       next(error)
     }
   }
 
-  // --------------------------------------------------
+  // ===================================================
   // GET /api/user/me
-  // Mengambil profil anggota yang sedang login
-  // --------------------------------------------------
+  // Mengambil profil anggota yang sedang login.
+  // ===================================================
+
   router.get("/me", requireUser, async (request, response, next) => {
     try {
       const user = request.user
 
-      // Hitung ringkasan pinjaman anggota
       const [stats] = await pool.execute(
         `SELECT
-           COUNT(CASE WHEN status = 'dipinjam' THEN 1 END) AS active_loans,
-           COUNT(CASE WHEN status = 'dikembalikan' THEN 1 END) AS returned_loans
+           COUNT(CASE WHEN status = 'dipinjam' THEN 1 END)
+             AS active_loans,
+           COUNT(CASE WHEN status = 'dikembalikan' THEN 1 END)
+             AS returned_loans
          FROM loans
          WHERE user_id = ?`,
         [user.id],
@@ -102,25 +142,42 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
     }
   })
 
-  // --------------------------------------------------
+  // ===================================================
   // GET /api/user/loans
-  // Mengambil daftar buku yang dipinjam oleh anggota ini
-  // --------------------------------------------------
+  // Mengambil riwayat peminjaman anggota.
+  // Menggunakan JOIN ke tabel books dan fines.
+  // ===================================================
+
   router.get("/loans", requireUser, async (request, response, next) => {
     try {
       const userId = request.user.id
       const today = new Date().toISOString().slice(0, 10)
 
       const [rows] = await pool.query(
-        `SELECT l.id, l.status, l.borrowed_at, l.due_at, l.returned_at,
-                b.id AS book_id, b.title, b.author, b.genre, b.format, b.cover_class,
-                f.id AS fine_id, f.amount AS fine_amount, f.status AS fine_status
+        `SELECT
+           l.id,
+           l.status,
+           l.borrowed_at,
+           l.due_at,
+           l.returned_at,
+           b.id AS book_id,
+           b.title,
+           b.author,
+           b.genre,
+           b.format,
+           b.cover_class,
+           f.id AS fine_id,
+           f.amount AS fine_amount,
+           f.status AS fine_status
          FROM loans l
          JOIN books b ON b.id = l.book_id
          LEFT JOIN fines f ON f.loan_id = l.id
          WHERE l.user_id = ?
          ORDER BY
-           CASE l.status WHEN 'dipinjam' THEN 0 ELSE 1 END,
+           CASE l.status
+             WHEN 'dipinjam' THEN 0
+             ELSE 1
+           END,
            l.due_at ASC`,
         [userId],
       )
@@ -130,7 +187,6 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
         const borrowedAt = toDateString(r.borrowed_at)
         const returnedAt = toDateString(r.returned_at)
 
-        // Hitung selisih hari jatuh tempo dari hari ini
         let dueLabel = ""
         let isOverdue = false
 
@@ -185,38 +241,66 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
     }
   })
 
-  // --------------------------------------------------
-  // GET /api/user/bookmarks
-  // Mengambil daftar ID buku yang disimpan oleh User
-  // --------------------------------------------------
-  router.get("/bookmarks", requireUser, async (request, response, next) => {
-    try {
-      const userId = request.user.id
+  // ===================================================
+  // GET /api/user/saved-books
+  // Mengambil seluruh buku yang disimpan anggota.
+  // ===================================================
 
-      const [rows] = await pool.execute(
-        `SELECT book_id
-         FROM user_bookmarks
-         WHERE user_id = ?
-         ORDER BY created_at DESC`,
-        [userId],
-      )
+  router.get(
+    "/saved-books",
+    requireUser,
+    async (request, response, next) => {
+      try {
+        const [rows] = await pool.execute(
+          `SELECT
+             b.id,
+             b.title,
+             b.author,
+             b.genre,
+             b.rating,
+             b.format,
+             b.cover_class,
+             b.synopsis,
+             (
+               b.pdf_data IS NOT NULL
+               AND OCTET_LENGTH(b.pdf_data) > 0
+             ) AS has_pdf
+           FROM saved_books sb
+           JOIN books b ON b.id = sb.book_id
+           WHERE sb.user_id = ?
+           ORDER BY sb.created_at DESC`,
+          [request.user.id],
+        )
 
-      const bookmarks = rows.map((row) => Number(row.book_id))
+        const books = rows.map((book) => ({
+          id: Number(book.id),
+          title: book.title,
+          author: book.author,
+          genre: book.genre,
+          rating: Number(book.rating).toFixed(1),
+          type: book.format,
+          className: book.cover_class,
+          synopsis: book.synopsis || "",
+          hasPdf: Boolean(book.has_pdf),
+        }))
 
-      response.json({ bookmarks })
-    } catch (error) {
-      next(error)
-    }
-  })
+        response.json({ books })
+      } catch (error) {
+        next(error)
+      }
+    },
+  )
 
-  // --------------------------------------------------
-  // POST /api/user/bookmarks
-  // Menambahkan buku ke rak pribadi User
-  // --------------------------------------------------
-  router.post("/bookmarks", requireUser, async (request, response, next) => {
-    try {
+  // ===================================================
+  // POST /api/user/saved-books
+  // Menambahkan buku ke rak pribadi anggota.
+  // ===================================================
+
+  router.post(
+    "/saved-books",
+    requireUser,
+    async (request, response, next) => {
       const bookId = Number(request.body?.bookId)
-      const userId = request.user.id
 
       if (!Number.isSafeInteger(bookId) || bookId < 1) {
         return response.status(400).json({
@@ -224,73 +308,74 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
         })
       }
 
-      // Pastikan buku tersedia di database
-      const [books] = await pool.execute(
-        "SELECT id FROM books WHERE id = ? LIMIT 1",
-        [bookId],
-      )
+      try {
+        // Pastikan buku tersedia.
+        const [books] = await pool.execute(
+          "SELECT id FROM books WHERE id = ? LIMIT 1",
+          [bookId],
+        )
 
-      if (!books[0]) {
-        return response.status(404).json({
-          message: "Buku tidak ditemukan.",
+        if (!books[0]) {
+          return response.status(404).json({
+            message: "Buku tidak ditemukan.",
+          })
+        }
+
+        // INSERT IGNORE mencegah duplikasi buku
+        // karena primary key tabel saved_books
+        // terdiri dari user_id dan book_id.
+        const [result] = await pool.execute(
+          `INSERT IGNORE INTO saved_books
+             (user_id, book_id)
+           VALUES (?, ?)`,
+          [request.user.id, bookId],
+        )
+
+        if (result.affectedRows > 0) {
+          return response.status(201).json({
+            saved: true,
+            message: "Buku berhasil disimpan ke rak.",
+          })
+        }
+
+        response.status(200).json({
+          saved: true,
+          message: "Buku sudah tersimpan di rak.",
+        })
+      } catch (error) {
+        next(error)
+      }
+    },
+  )
+
+  // ===================================================
+  // DELETE /api/user/saved-books/:bookId
+  // Menghapus buku dari rak pribadi anggota.
+  // ===================================================
+
+  router.delete(
+    "/saved-books/:bookId",
+    requireUser,
+    async (request, response, next) => {
+      const bookId = Number(request.params.bookId)
+
+      if (!Number.isSafeInteger(bookId) || bookId < 1) {
+        return response.status(400).json({
+          message: "ID buku tidak valid.",
         })
       }
 
       try {
         await pool.execute(
-          "INSERT INTO user_bookmarks (user_id, book_id) VALUES (?, ?)",
-          [userId, bookId],
+          `DELETE FROM saved_books
+           WHERE user_id = ?
+             AND book_id = ?`,
+          [request.user.id, bookId],
         )
-      } catch (error) {
-        // Cegah penyimpanan buku yang sama dua kali
-        if (error.code === "ER_DUP_ENTRY") {
-          return response.status(200).json({
-            message: "Buku sudah tersimpan di rak.",
-          })
-        }
-
-        throw error
-      }
-
-      response.status(201).json({
-        message: "Buku berhasil disimpan ke rak.",
-      })
-    } catch (error) {
-      next(error)
-    }
-  })
-
-  // --------------------------------------------------
-  // DELETE /api/user/bookmarks/:bookId
-  // Menghapus buku dari rak pribadi User
-  // --------------------------------------------------
-  router.delete(
-    "/bookmarks/:bookId",
-    requireUser,
-    async (request, response, next) => {
-      try {
-        const bookId = Number(request.params.bookId)
-        const userId = request.user.id
-
-        if (!Number.isSafeInteger(bookId) || bookId < 1) {
-          return response.status(400).json({
-            message: "ID buku tidak valid.",
-          })
-        }
-
-        const [result] = await pool.execute(
-          "DELETE FROM user_bookmarks WHERE user_id = ? AND book_id = ?",
-          [userId, bookId],
-        )
-
-        if (result.affectedRows === 0) {
-          return response.status(404).json({
-            message: "Buku tidak ditemukan di rak.",
-          })
-        }
 
         response.json({
-          message: "Buku berhasil dihapus dari rak.",
+          saved: false,
+          message: "Buku telah dihapus dari rak.",
         })
       } catch (error) {
         next(error)

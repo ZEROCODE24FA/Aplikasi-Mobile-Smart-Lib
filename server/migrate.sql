@@ -7,8 +7,8 @@
 --
 -- Fungsi:
 --   Melengkapi kolom users dan books.
---   Membuat tabel loans, fines, user_bookmarks,
---   dan reading_progress.
+--   Membuat tabel loans, fines, saved_books,
+-- dan reading_progress.
 --
 -- Jalankan:
 --   mysql -u root -p smartlib_uns < server/migrate.sql
@@ -118,25 +118,22 @@ CREATE TABLE IF NOT EXISTS fines (
 
 
 -- =====================================================
--- 5. Tabel bookmark / rak buku pribadi User
+-- 5. Tabel saved books / rak buku pribadi User
 -- =====================================================
 
-CREATE TABLE IF NOT EXISTS user_bookmarks (
-  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+CREATE TABLE IF NOT EXISTS saved_books (
   user_id BIGINT UNSIGNED NOT NULL,
   book_id BIGINT UNSIGNED NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-  PRIMARY KEY (id),
+  PRIMARY KEY (user_id, book_id),
 
-  UNIQUE KEY uq_user_bookmarks_user_book (user_id, book_id),
-  INDEX idx_user_bookmarks_book_id (book_id),
-
-  CONSTRAINT fk_user_bookmarks_user
+  CONSTRAINT fk_saved_books_user
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
 
-  CONSTRAINT fk_user_bookmarks_book
+  CONSTRAINT fk_saved_books_book
     FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
+
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 

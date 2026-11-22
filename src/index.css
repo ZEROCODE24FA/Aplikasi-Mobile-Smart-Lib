@@ -143,6 +143,7 @@ h2 em { color: var(--orange); font-weight: inherit; }
 .book-visual .book-cover { position: relative; z-index: 1; transition: transform .35s ease; }
 .book-card:hover .book-cover { transform: translateY(-8px) rotate(-1deg); }
 .save-button { position: absolute; z-index: 3; right: 8%; top: 9%; width: 34px; height: 34px; display: grid; place-items: center; color: var(--ink); background: rgba(255,255,255,.88); border: 0; backdrop-filter: blur(8px); }
+.save-button:disabled { opacity: .6; cursor: wait; }
 .save-button.saved { color: white; background: var(--green); }
 .book-info { padding: 18px 16px 16px; }
 .book-tags { display: flex; gap: 15px; color: #737572; font-size: 8px; letter-spacing: 1px; text-transform: uppercase; }
@@ -256,12 +257,30 @@ footer { padding: 80px 6.5% 22px; color: #dbeafe; background: #0f4c81; }
 .dashboard-sidebar nav button span { margin-left: auto; min-width: 18px; padding: 2px 4px; color: #afb2b7; background: #2a2e37; border-radius: 10px; font-size: 7px; text-align: center; }
 .dashboard-sidebar .signout { border-top: 1px solid #292c33; }
 .dashboard-content { min-width: 0; padding: 55px 5% 70px; }
+.dashboard-state { margin: 0; padding: 28px; color: var(--muted); border: 1px solid var(--line); background: white; font-size: 12px; }
+.dashboard-state-error button { padding: 9px 13px; color: white; border: 0; background: var(--ink-soft); font-size: 11px; }
+.dashboard-panel { margin-top: 20px; }
+.dashboard-saved-grid { margin-top: 24px; display: grid; grid-template-columns: repeat(auto-fill,minmax(230px,1fr)); gap: 14px; }
+.dashboard-saved-book { min-width: 0; padding: 15px; display: grid; grid-template-columns: 66px 1fr; gap: 14px; border: 1px solid var(--line); }
+.dashboard-saved-cover { padding: 0; border: 0; background: transparent; }
+.dashboard-saved-cover .book-cover { width: 66px; }
+.dashboard-saved-book > div > span { color: var(--muted); font-size: 8px; letter-spacing: 1px; text-transform: uppercase; }
+.dashboard-saved-book h3 { margin: 7px 0 3px; font: 500 16px 'Playfair Display'; }
+.dashboard-saved-book p { margin: 0; color: var(--muted); font-size: 10px; }
+.dashboard-remove-book { margin-top: 12px; padding: 0; color: #b42318; border: 0; background: transparent; font-size: 9px; }
+.dashboard-empty { margin-top: 22px; padding: 26px; color: var(--muted); border: 1px dashed var(--line); text-align: center; font-size: 12px; }
+.dashboard-empty button { margin-top: 8px; padding: 10px 14px; display: inline-flex; align-items: center; gap: 8px; color: white; border: 0; background: var(--ink-soft); font-size: 10px; }
+.account-panel dl { margin: 24px 0 0; border-top: 1px solid var(--line); }
+.account-panel dl > div { padding: 15px 0; display: grid; grid-template-columns: minmax(150px,.8fr) 1.2fr; gap: 16px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.account-panel dt { color: var(--muted); }
+.account-panel dd { margin: 0; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.loan-copy .progress-meta b.overdue { color: #b42318; }
 .dashboard-welcome { display: flex; justify-content: space-between; align-items: flex-end; gap: 25px; }
 .dashboard-welcome h1 { margin: 0; font: 500 clamp(40px,4vw,58px) 'Playfair Display'; letter-spacing: -2px; }
 .dashboard-welcome h1 em { color: var(--orange); font-weight: inherit; }
 .dashboard-welcome > div > p:last-child { color: #777976; font-size: 11px; }
 .dashboard-welcome > button { height: 44px; padding: 0 17px; display: flex; align-items: center; gap: 20px; color: white; border: 0; background: var(--green); font-size: 10px; }
-.dashboard-stats { margin-top: 35px; display: grid; grid-template-columns: repeat(3,1fr) 1.5fr; border: 1px solid #dad6cf; background: white; }
+.dashboard-stats { margin-top: 35px; display: grid; grid-template-columns: repeat(3,1fr); border: 1px solid #dad6cf; background: white; }
 .dashboard-stats article { min-height: 132px; padding: 22px; border-right: 1px solid #e0ddd7; }
 .dashboard-stats article > span, .widget-head span, .pickup-widget > span, .goal-widget span { color: #858681; font-size: 8px; letter-spacing: 1.2px; }
 .dashboard-stats article > strong { display: block; margin: 8px 0 0; font: 500 35px 'Playfair Display'; }
@@ -358,6 +377,9 @@ footer { padding: 80px 6.5% 22px; color: #dbeafe; background: #0f4c81; }
 .book-dialog-content { margin-top: 25px; padding-top: 22px; border-top: 1px solid var(--line); }
 .book-dialog-content h3 { margin: 0 0 8px; font: 500 20px 'Playfair Display'; }
 .book-dialog-content > p { color: var(--muted); font-size: 13px; line-height: 1.8; }
+.book-dialog-save { min-height: 40px; margin: 10px 0 4px; padding: 0 14px; display: inline-flex; align-items: center; gap: 8px; color: var(--ink-soft); border: 1px solid var(--ink-soft); background: white; font-size: 11px; font-weight: 600; }
+.book-dialog-save.saved { color: white; background: var(--ink-soft); }
+.book-dialog-save:disabled { opacity: .65; cursor: wait; }
 .book-dialog-note { margin: 20px 0 0; padding: 13px 15px; color: #12466e !important; background: #eaf4fc; }
 .book-dialog-action { width: 100%; min-height: 46px; margin-top: 20px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; color: white; border: 0; background: var(--ink-soft); font-size: 12px; font-weight: 600; }
 .book-dialog-action:disabled { opacity: .7; cursor: wait; }
@@ -372,7 +394,6 @@ footer { padding: 80px 6.5% 22px; color: #dbeafe; background: #0f4c81; }
   .shelf-card { grid-template-columns: 80px 1fr; gap: 14px; }
   .dashboard-grid { grid-template-columns: 1fr; }
   .dashboard-stats { grid-template-columns: repeat(3,1fr); }
-  .dashboard-stats .member-card { grid-column: span 3; }
 }
 
 @media (max-width: 800px) {
@@ -456,6 +477,7 @@ footer { padding: 80px 6.5% 22px; color: #dbeafe; background: #0f4c81; }
   .dashboard-stats article { min-height: 115px; }
   .dashboard-stats article:nth-child(2) { border-right: 0; }
   .dashboard-stats .member-card { grid-column: span 2; }
+  .account-panel dl > div { grid-template-columns: 1fr; gap: 5px; }
   .current-loans { padding: 20px 15px; }
   .guest-dashboard { padding: 88px 4% 40px; }
   .guest-dashboard-hero { padding: 36px 7% 26px; display: block; }

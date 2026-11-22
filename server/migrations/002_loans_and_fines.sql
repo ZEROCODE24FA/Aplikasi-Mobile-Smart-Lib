@@ -1,7 +1,8 @@
 -- =====================================================
 -- SmartLib UNS — Migrasi 002: Loans (Peminjaman) & Fines (Denda)
 -- 
--- Jalankan setelah 001_phone_and_ebook_details.sql:
+-- Jalankan setelah admin.sql. Untuk database lama, jalankan juga
+-- 001_phone_and_ebook_details.sql lebih dahulu bila kolom telepon/E-Book belum ada.
 --   mysql -u root -p < server/migrations/002_loans_and_fines.sql
 -- =====================================================
 
