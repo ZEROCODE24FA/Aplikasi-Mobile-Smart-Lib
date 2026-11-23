@@ -111,6 +111,10 @@ h2 em { color: var(--orange); font-weight: inherit; }
 .cover-grass { background: repeating-linear-gradient(70deg,transparent 0 12px,rgba(255,255,255,.04) 13px 14px),linear-gradient(145deg,#3d765f,#153e38); }
 .cover-vanish { color: #231b35; background: linear-gradient(60deg,transparent 47%,#5e3478 48% 51%,transparent 52%),linear-gradient(140deg,#ec8579 0 50%,#f4b291 51%); }
 .cover-tomorrow { color: #f9f3e5; background: radial-gradient(circle at 50% 72%,#e95542 0 17%,transparent 18%),linear-gradient(#85b9c4 0 45%,#efc6aa 46%); }
+.cover-pride { background: url('/pride-and-prejudice-cover.png') center / cover no-repeat; }
+.cover-pride .cover-author,
+.cover-pride strong,
+.cover-pride .cover-mark { display: none; }
 
 .explorer, .curated { padding: 100px 6.5%; background: #f4f6f9; }
 .section-heading, .curated-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 40px; }
@@ -398,10 +402,25 @@ footer { padding: 80px 6.5% 22px; color: #dbeafe; background: #0f4c81; }
 .book-dialog-save.saved { color: white; background: var(--ink-soft); }
 .book-dialog-save:disabled { opacity: .65; cursor: wait; }
 .book-dialog-note { margin: 20px 0 0; padding: 13px 15px; color: #12466e !important; background: #eaf4fc; }
-.book-dialog-action { width: 100%; min-height: 46px; margin-top: 20px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; color: white; border: 0; background: var(--ink-soft); font-size: 12px; font-weight: 600; }
+.book-dialog-action { width: 100%; min-height: 46px; margin-top: 20px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; color: white; border: 0; background: var(--ink-soft); font-size: 12px; font-weight: 600; text-decoration: none; }
 .book-dialog-action:disabled { opacity: .7; cursor: wait; }
 .book-dialog-error { color: #b42318 !important; }
-.book-pdf-viewer { width: 100%; height: min(70vh, 760px); margin-top: 20px; border: 1px solid var(--line); }
+.book-reader { margin-top: 20px; overflow: hidden; border: 1px solid var(--line); background: white; }
+.book-reader-header { min-height: 58px; padding: 10px 12px 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); }
+.book-reader-header div { min-width: 0; display: grid; gap: 2px; }
+.book-reader-header span { color: var(--muted); font-size: 8px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; }
+.book-reader-header strong { overflow: hidden; font: 500 16px 'Playfair Display'; text-overflow: ellipsis; white-space: nowrap; }
+.book-reader-header button { min-height: 36px; padding: 0 10px; flex: 0 0 auto; color: var(--ink-soft); border: 1px solid var(--line); background: white; font-size: 10px; font-weight: 700; }
+.book-pdf-viewer { width: 100%; height: min(70vh, 760px); display: block; border: 0; }
+.ebook-reader-page { position: fixed; z-index: 1000; inset: 0; display: grid; grid-template-rows: 56px 1fr; background: #eef1f4; }
+.ebook-reader-topbar { padding: 0 18px; display: flex; align-items: center; justify-content: space-between; color: white; background: #163f67; }
+.ebook-reader-topbar strong { font: 500 16px 'Playfair Display'; }
+.ebook-reader-topbar button, .ebook-reader-status button { min-height: 36px; padding: 0 12px; color: #163f67; border: 0; background: white; font-size: 11px; font-weight: 700; }
+.ebook-reader-frame { width: 100%; height: 100%; border: 0; background: white; }
+.ebook-reader-status { margin: auto; color: #4b5563; }
+.ebook-reader-error { display: grid; justify-items: center; gap: 12px; text-align: center; }
+.ebook-reader-error p { margin: 0; }
+.ebook-reader-error button { background: #163f67; color: white; }
 
 @media (max-width: 1080px) {
   .nav-links { gap: 16px; }

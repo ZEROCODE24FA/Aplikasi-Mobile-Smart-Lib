@@ -93,7 +93,41 @@ app.get("/api/books", async (_request, response, next) => {
   }
 })
 
-app.get("/api/books/:id/pdf", async (request, response, next) => {
+async function requireUser(request, response, next) {
+  const header = request.headers.authorization || ""
+  const token = header.startsWith("Bearer ") ? header.slice(7) : ""
+
+  if (!token) {
+    return response.status(401).json({ message: "Silakan masuk untuk membaca E-Book." })
+  }
+
+  try {
+    const payload = jwt.verify(token, jwtSecret, {
+      algorithms: ["HS256"],
+      audience: USER_AUDIENCE,
+    })
+
+    if (payload.role !== "user") {
+      return response.status(403).json({ message: "Akun tidak memiliki akses membaca E-Book." })
+    }
+
+    const [rows] = await pool.execute(
+      "SELECT id FROM users WHERE id = ? LIMIT 1",
+      [payload.sub],
+    )
+
+    if (!rows[0]) {
+      return response.status(403).json({ message: "Akun anggota tidak tersedia." })
+    }
+
+    request.userId = rows[0].id
+    next()
+  } catch {
+    response.status(401).json({ message: "Sesi login tidak valid atau sudah berakhir." })
+  }
+}
+
+app.get("/api/books/:id/pdf", requireUser, async (request, response, next) => {
   const bookId = Number(request.params.id)
 
   if (!Number.isSafeInteger(bookId) || bookId < 1) {

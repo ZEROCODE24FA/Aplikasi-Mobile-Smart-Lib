@@ -168,6 +168,15 @@ const covers = [
     type: "Fisik",
     action: "Pesan buku",
   },
+  {
+    title: "Pride and\nPrejudice",
+    author: "Jane Austen",
+    className: "cover-pride",
+    genre: "Fiksi",
+    rating: "4.9",
+    type: "E-Book",
+    action: "Baca E-Book",
+  },
 ]
 
 type CatalogBook = {
@@ -808,7 +817,10 @@ export default function App() {
   const [toast, setToast] = useState("")
   const [view, setView] = useState<View>("home")
   const [authToken, setAuthToken] = useState(
-    () => sessionStorage.getItem("smartlib-token") || "",
+    () =>
+      localStorage.getItem("smartlib-token") ||
+      sessionStorage.getItem("smartlib-token") ||
+      "",
   )
   const signedIn = Boolean(authToken)
   const [profileOpen, setProfileOpen] = useState(false)
@@ -826,6 +838,14 @@ export default function App() {
   const [pdfLoading, setPdfLoading] = useState(false)
   const [pdfError, setPdfError] = useState("")
   const pdfRequest = useRef<AbortController | null>(null)
+  const [readerId, setReaderId] = useState<number | null>(() => {
+    const value = new URLSearchParams(window.location.search).get("read")
+    const id = Number(value)
+    return Number.isSafeInteger(id) && id > 0 ? id : null
+  })
+  const [readerUrl, setReaderUrl] = useState("")
+  const [readerLoading, setReaderLoading] = useState(false)
+  const [readerError, setReaderError] = useState("")
 
   useEffect(() => {
     return () => {
@@ -879,6 +899,50 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (!readerId) return
+
+    if (!authToken) {
+      setReaderError("Silakan masuk untuk membaca E-Book.")
+      setReaderLoading(false)
+      return
+    }
+
+    const controller = new AbortController()
+    setReaderLoading(true)
+    setReaderError("")
+
+    async function loadReader() {
+      try {
+        const response = await fetch(`/api/books/${readerId}/pdf`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          const result = await response.json().catch(() => null)
+          throw new Error(result?.message || "PDF tidak dapat dibuka.")
+        }
+        const blob = await response.blob()
+        setReaderUrl(URL.createObjectURL(blob))
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) {
+          setReaderError(error instanceof Error ? error.message : "PDF tidak dapat dibuka.")
+        }
+      } finally {
+        if (!controller.signal.aborted) setReaderLoading(false)
+      }
+    }
+
+    void loadReader()
+    return () => {
+      controller.abort()
+      setReaderUrl((current) => {
+        if (current) URL.revokeObjectURL(current)
+        return ""
+      })
+    }
+  }, [readerId, authToken])
+
+  useEffect(() => {
     if (!authToken) {
       setMemberProfile(null)
       setMemberLoans([])
@@ -909,6 +973,7 @@ export default function App() {
         )
 
         if (responses.some((response) => response.status === 401)) {
+          localStorage.removeItem("smartlib-token")
           sessionStorage.removeItem("smartlib-token")
           setAuthToken("")
           throw new Error("Sesi login berakhir. Silakan masuk kembali.")
@@ -1018,6 +1083,7 @@ export default function App() {
       const result = await response.json()
       if (!response.ok) {
         if (response.status === 401) {
+          localStorage.removeItem("smartlib-token")
           sessionStorage.removeItem("smartlib-token")
           setAuthToken("")
         }
@@ -1113,6 +1179,41 @@ export default function App() {
     }
   }
 
+  if (readerId) {
+    return (
+      <main className="ebook-reader-page">
+        <header className="ebook-reader-topbar">
+          <strong>SmartLib UNS · E-Book</strong>
+          <button
+            type="button"
+            onClick={() => {
+              if (readerUrl) URL.revokeObjectURL(readerUrl)
+              window.location.assign("/")
+            }}
+          >
+            Kembali
+          </button>
+        </header>
+        {readerLoading && <p className="ebook-reader-status">Memuat E-Book...</p>}
+        {readerError && (
+          <div className="ebook-reader-status ebook-reader-error">
+            <p>{readerError}</p>
+            <button type="button" onClick={() => window.location.assign("/")}>
+              Kembali ke katalog
+            </button>
+          </div>
+        )}
+        {readerUrl && (
+          <iframe
+            className="ebook-reader-frame"
+            src={readerUrl}
+            title="Pembaca E-Book"
+          />
+        )}
+      </main>
+    )
+  }
+
   const memberInitials =
     memberProfile?.fullName
       .split(/\s+/)
@@ -1182,30 +1283,33 @@ export default function App() {
               </button>
               {selectedBook.type === "E-Book" ? (
                 selectedBook.hasPdf ? (
-                  <>
-                    {!pdfUrl && (
-                      <button
-                        className="book-dialog-action"
-                        onClick={() => void readEbook(selectedBook)}
-                        disabled={pdfLoading}
-                      >
-                        {pdfLoading ? "Memuat PDF..." : "Baca E-Book"}
-                        <Icon name="arrow" size={17} />
-                      </button>
-                    )}
-                    {pdfError && (
-                      <p className="book-dialog-error" role="alert">
-                        {pdfError}
-                      </p>
-                    )}
-                    {pdfUrl && (
-                      <iframe
-                        className="book-pdf-viewer"
-                        src={pdfUrl}
-                        title={`Baca ${selectedBook.title.replace(/\n/g, " ")}`}
-                      />
-                    )}
-                  </>
+                  signedIn ? (
+                    <a
+                      className="book-dialog-action"
+                      href={`/?read=${selectedBook.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        localStorage.setItem("smartlib-token", authToken)
+                        sessionStorage.setItem("smartlib-token", authToken)
+                      }}
+                    >
+                      Baca E-Book di tab baru
+                      <Icon name="arrow" size={17} />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className="book-dialog-action"
+                      onClick={() => {
+                        closeBookDetails()
+                        setView("login")
+                      }}
+                    >
+                      Masuk untuk membaca
+                      <Icon name="arrow" size={17} />
+                    </button>
+                  )
                 ) : (
                   <p className="book-dialog-note">
                     PDF E-Book ini belum tersedia di database.
@@ -1338,6 +1442,7 @@ export default function App() {
               <button
                 className="profile-signout"
                 onClick={() => {
+                  localStorage.removeItem("smartlib-token")
                   sessionStorage.removeItem("smartlib-token")
                   setAuthToken("")
                   setPendingSaveId(null)
@@ -1368,6 +1473,7 @@ export default function App() {
             setView(nextView)
           }}
           onSuccess={(auth) => {
+            localStorage.setItem("smartlib-token", auth.token)
             sessionStorage.setItem("smartlib-token", auth.token)
             setAuthToken(auth.token)
             if (pendingSaveId !== null) {
@@ -1392,6 +1498,7 @@ export default function App() {
             void persistSavedBook(book.id, authToken, false)
           }
           onSignOut={() => {
+            localStorage.removeItem("smartlib-token")
             sessionStorage.removeItem("smartlib-token")
             setAuthToken("")
             setPendingSaveId(null)
