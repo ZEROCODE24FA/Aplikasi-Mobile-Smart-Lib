@@ -102,7 +102,7 @@ type PaginatedResponse<T> = {
 // API HELPER
 // =====================================================
 
-async function adminFetch<T>(
+export async function adminFetch<T>(
   url: string,
   options: RequestInit = {}
 ): Promise<T> {
