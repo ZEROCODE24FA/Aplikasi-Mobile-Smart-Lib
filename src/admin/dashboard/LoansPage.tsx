@@ -5,7 +5,7 @@ import { Empty, Icon, PageHead } from "./ui";
 type Filter = "all" | "late" | "soon";
 
 export function StatusBadge({ loan }: { loan: Loan }) {
-  const s = loanStatus(loan);
+  const s = loanStatus(loan.dueAt);
   const cls =
     s.kind === "late" ? "danger" : s.kind === "today" ? "warn" : s.kind === "soon" ? "info" : "ok";
   return <span className={`dash-badge dash-badge--${cls}`}>{s.label}</span>;
