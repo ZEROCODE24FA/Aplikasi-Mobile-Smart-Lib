@@ -799,6 +799,7 @@ function Dashboard({
 
 export default function App() {
   const [activeGenre, setActiveGenre] = useState("Semua")
+  const [currentPage, setCurrentPage] = useState(1)
   const [digital, setDigital] = useState(false)
   const [query, setQuery] = useState("")
   const [saved, setSaved] = useState<number[]>([])
@@ -960,17 +961,31 @@ export default function App() {
         const formatMatch = digital
           ? book.type === "E-Book" && book.hasPdf
           : true
-        const term = query.toLowerCase()
+        const term = query.trim().replace(/\s+/g, " ").toLowerCase()
         const searchMatch =
           !term ||
           `${book.title} ${book.author} ${book.genre}`
+            .replace(/\s+/g, " ")
             .toLowerCase()
             .includes(term)
         return genreMatch && formatMatch && searchMatch
       }),
     [activeGenre, books, digital, query],
   )
+  const genres = ["Semua", ...new Set(books.map((book) => book.genre).filter(Boolean))]
+  const pageSize = 6
+  const pageCount = Math.ceil(filtered.length / pageSize)
+  const visibleBooks = filtered.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  )
   const savedBooks = books.filter((book) => saved.includes(book.id))
+
+  function showSearchResults() {
+    document
+      .querySelector("#book-grid")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }
 
   function showToast(message: string) {
     setToast(message)
@@ -1098,14 +1113,6 @@ export default function App() {
     }
   }
 
-  const genres = [
-    "Semua",
-    "Fiksi Ilmiah",
-    "Biografi",
-    "Novel Grafis",
-    "Sejarah",
-    "Pengembangan Diri",
-  ]
   const memberInitials =
     memberProfile?.fullName
       .split(/\s+/)
@@ -1258,7 +1265,13 @@ export default function App() {
           <Icon name="search" size={17} />
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") showSearchResults()
+            }}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setCurrentPage(1)
+            }}
             placeholder="Cari buku, penulis, genre..."
             aria-label="Cari buku"
           />
@@ -1488,39 +1501,31 @@ export default function App() {
                   <Icon name="search" size={23} />
                   <input
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") showSearchResults()
+                    }}
+                    onChange={(e) => {
+                      setQuery(e.target.value)
+                      setCurrentPage(1)
+                    }}
                     placeholder="Apa yang ingin kamu temukan?"
                     aria-label="Cari katalog"
                   />
-                  <button
-                    onClick={() =>
-                      document
-                        .querySelector("#book-grid")
-                        ?.scrollIntoView({ behavior: "smooth" })
-                    }
-                  >
+                  <button onClick={showSearchResults}>
                     Cari <Icon name="arrow" size={17} />
                   </button>
                 </div>
                 <div className="filter-row">
-                  <div className="genre-pills">
-                    {genres.map((genre) => (
-                      <button
-                        key={genre}
-                        className={activeGenre === genre ? "active" : ""}
-                        onClick={() => setActiveGenre(genre)}
-                      >
-                        {genre}
-                      </button>
-                    ))}
-                  </div>
                   <div className="format-switch">
                     <span className={!digital ? "active" : ""}>
                       <Icon name="book" size={16} /> Buku fisik terdekat
                     </span>
                     <button
                       className={digital ? "toggle on" : "toggle"}
-                      onClick={() => setDigital(!digital)}
+                      onClick={() => {
+                        setDigital(!digital)
+                        setCurrentPage(1)
+                      }}
                       aria-label="Ganti format digital"
                     >
                       <i />
@@ -1543,9 +1548,7 @@ export default function App() {
                     Cerita yang layak <em>dituntaskan.</em>
                   </h2>
                 </div>
-                <button className="text-button dark">
-                  Lihat 48 pilihan <Icon name="arrow" size={18} />
-                </button>
+                <span className="catalog-total">{filtered.length} buku ditemukan</span>
               </div>
               {booksLoading ? (
                 <p className="empty-state">Memuat katalog buku...</p>
@@ -1554,9 +1557,43 @@ export default function App() {
                   <h3>Katalog tidak dapat dimuat</h3>
                   <p>{booksError}</p>
                 </div>
-              ) : filtered.length ? (
-                <div className="book-grid">
-                  {filtered.map((book, index) => (
+              ) : (
+                <div className="catalog-layout">
+                  <aside className="category-sidebar" aria-label="Kategori buku">
+                    <p>KATEGORI</p>
+                    <nav>
+                      {genres.map((genre) => {
+                        const count = books.filter(
+                          (book) =>
+                            (genre === "Semua" || book.genre === genre) &&
+                            (!digital || (book.type === "E-Book" && book.hasPdf)),
+                        ).length
+
+                        return (
+                          <button
+                            key={genre}
+                            className={activeGenre === genre ? "active" : ""}
+                            onClick={() => {
+                              setActiveGenre(genre)
+                              setCurrentPage(1)
+                            }}
+                            aria-current={activeGenre === genre ? "true" : undefined}
+                          >
+                            <span>{genre}</span>
+                            <small>{count}</small>
+                          </button>
+                        )
+                      })}
+                    </nav>
+                  </aside>
+                  <div className="catalog-results">
+                  {filtered.length ? (
+                    <>
+                    <div className="catalog-summary">
+                      Menampilkan {Math.min((currentPage - 1) * pageSize + 1, filtered.length)}–{Math.min(currentPage * pageSize, filtered.length)} dari {filtered.length} buku
+                    </div>
+                    <div className="book-grid">
+                  {visibleBooks.map((book, index) => (
                     <article
                       className={`book-card book-card-${index + 1}`}
                       key={book.id}
@@ -1606,8 +1643,26 @@ export default function App() {
                       </div>
                     </article>
                   ))}
-                </div>
-              ) : (
+                    </div>
+                    {pageCount > 1 && (
+                      <nav className="catalog-pagination" aria-label="Halaman hasil katalog">
+                        <button
+                          onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                          disabled={currentPage === 1}
+                        >
+                          Sebelumnya
+                        </button>
+                        <span>Halaman {currentPage} dari {pageCount}</span>
+                        <button
+                          onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}
+                          disabled={currentPage === pageCount}
+                        >
+                          Berikutnya
+                        </button>
+                      </nav>
+                    )}
+                    </>
+                  ) : (
                 <div className="empty-state">
                   <Icon name="search" size={28} />
                   <h3>Buku tidak ditemukan</h3>
@@ -1617,10 +1672,14 @@ export default function App() {
                       setQuery("")
                       setActiveGenre("Semua")
                       setDigital(false)
+                      setCurrentPage(1)
                     }}
                   >
                     Atur ulang filter
                   </button>
+                </div>
+                  )}
+                  </div>
                 </div>
               )}
             </section>
