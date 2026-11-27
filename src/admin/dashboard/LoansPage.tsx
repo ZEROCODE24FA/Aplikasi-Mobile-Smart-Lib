@@ -1,20 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
-import { Loan, daysLate, formatDate, listLoans, loanStatus } from "../data";
+import { Loan, daysLate, daysUntil, formatDate, listLoans, loanStatus } from "../data";
 import { Empty, Icon, PageHead } from "./ui";
 
 type Filter = "all" | "late" | "soon";
 
 export function StatusBadge({ loan }: { loan: Loan }) {
-  const s = loanStatus(loan.dueAt);
-  const cls =
-    s.kind === "late" ? "danger" : s.kind === "today" ? "warn" : s.kind === "soon" ? "info" : "ok";
-  return <span className={`dash-badge dash-badge--${cls}`}>{s.label}</span>;
+  const status = loanStatus(loan.dueAt);
+  const config: Record<ReturnType<typeof loanStatus>, { cls: string; label: string }> = {
+    terlambat: { cls: "danger", label: "Terlambat" },
+    segera: { cls: "warn", label: "Segera jatuh tempo" },
+    aman: { cls: "ok", label: "Aman" },
+  };
+  const { cls, label } = config[status];
+  return <span className={`dash-badge dash-badge--${cls}`}>{label}</span>;
 }
 
-export default function LoansPage() {
+export default function LoansPage({
+  initialFilter = "all",
+}: {
+  initialFilter?: Filter;
+}) {
   const [loans, setLoans] = useState<Loan[] | null>(null);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>(initialFilter);
 
   useEffect(() => {
     listLoans().then(setLoans);
@@ -36,9 +44,10 @@ export default function LoansPage() {
     const q = query.trim().toLowerCase();
     return (loans ?? [])
       .filter((l) => {
-        const d = daysLate(l.dueAt);
-        if (filter === "late" && d <= 0) return false;
-        if (filter === "soon" && !(d <= 0 && d >= -3)) return false;
+        const lateDays = daysLate(l.dueAt);
+        const daysRemaining = daysUntil(l.dueAt);
+        if (filter === "late" && lateDays <= 0) return false;
+        if (filter === "soon" && !(daysRemaining >= 0 && daysRemaining <= 3)) return false;
         return (
           !q ||
           l.borrower.toLowerCase().includes(q) ||

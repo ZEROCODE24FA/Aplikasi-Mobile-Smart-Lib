@@ -77,7 +77,10 @@ export default function FinesPage() {
         params.set("status", status);
       }
 
-      const result = await adminFetch(
+      const result = await adminFetch<{
+        fines?: Fine[];
+        pagination?: Pagination;
+      }>(
         `/api/admin/fines?${params.toString()}`,
       );
 
@@ -171,6 +174,7 @@ export default function FinesPage() {
         />
 
         <select
+          className="dash-select"
           value={status}
           onChange={(event) => setStatus(event.target.value)}
         >
@@ -180,7 +184,7 @@ export default function FinesPage() {
         </select>
       </div>
 
-      {error && <p role="alert">{error}</p>}
+      {error && <p className="dash-error" role="alert">{error}</p>}
 
       {loading ? (
         <p>Memuat data denda...</p>
@@ -234,6 +238,7 @@ export default function FinesPage() {
                     {fine.status === "belum_bayar" ? (
                       <button
                         type="button"
+                        className="dash-btn dash-btn--primary"
                         disabled={processingId === fine.id}
                         onClick={() => markAsPaid(fine)}
                       >
@@ -256,6 +261,7 @@ export default function FinesPage() {
         <div className="dash-pagination">
           <button
             type="button"
+            className="dash-btn"
             disabled={pagination.page <= 1}
             onClick={() => loadFines(pagination.page - 1)}
           >
@@ -268,6 +274,7 @@ export default function FinesPage() {
 
           <button
             type="button"
+            className="dash-btn"
             disabled={pagination.page >= pagination.totalPages}
             onClick={() => loadFines(pagination.page + 1)}
           >

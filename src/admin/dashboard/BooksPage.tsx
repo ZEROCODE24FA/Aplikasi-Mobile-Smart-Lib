@@ -34,6 +34,8 @@ export default function BooksPage() {
   const [genre, setGenre] = useState("");
   const [adding, setAdding] = useState(false);
   const [toDelete, setToDelete] = useState<Book | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [notice, setNotice] = useState<Notice>(null);
 
   useEffect(() => {
@@ -78,16 +80,30 @@ export default function BooksPage() {
   }
 
   async function handleDelete() {
-    if (!toDelete) return;
+    if (!toDelete || deleting) return;
     const target = toDelete;
+    setDeleting(true);
+    setDeleteError("");
     try {
       await removeBook(target.id);
       setBooks((prev) => (prev ?? []).filter((b) => b.id !== target.id));
       setNotice({ kind: "ok", text: `“${cleanTitle(target.title)}” dihapus dari katalog.` });
-    } catch {
-      setNotice({ kind: "err", text: "Gagal menghapus buku. Coba lagi." });
-    } finally {
       setToDelete(null);
+    } catch (error) {
+      setNotice({
+        kind: "err",
+        text:
+          error instanceof Error
+            ? error.message
+            : "Buku gagal dihapus. Periksa koneksi lalu coba lagi.",
+      });
+      setDeleteError(
+        error instanceof Error
+          ? error.message
+          : "Buku gagal dihapus. Periksa koneksi lalu coba lagi.",
+      );
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -164,7 +180,14 @@ export default function BooksPage() {
                     <tr key={b.id}>
                       <td>
                         <div className="dash-bookcell">
-                          <span className="dash-thumb" style={{ background: coverCss(b.coverClass) }} />
+                          <span
+                            className="dash-thumb"
+                            style={{ background: coverCss(b.coverClass) }}
+                            role="img"
+                            aria-label={`Sampul ${cleanTitle(b.title)}`}
+                          >
+                            <span>{cleanTitle(b.title)}</span>
+                          </span>
                           <div>
                             <strong>{cleanTitle(b.title)}</strong>
                             <small>{b.author}</small>
@@ -186,7 +209,10 @@ export default function BooksPage() {
                       <td className="act">
                         <button
                           className="dash-iconbtn dash-iconbtn--danger"
-                          onClick={() => setToDelete(b)}
+                          onClick={() => {
+                            setDeleteError("");
+                            setToDelete(b);
+                          }}
                           aria-label={`Hapus ${cleanTitle(b.title)}`}
                           title="Hapus buku"
                         >
@@ -207,14 +233,28 @@ export default function BooksPage() {
       {toDelete && (
         <Modal
           title="Hapus buku?"
-          onClose={() => setToDelete(null)}
+          onClose={() => {
+            setDeleteError("");
+            setToDelete(null);
+          }}
           footer={
             <>
-              <button className="dash-btn" onClick={() => setToDelete(null)}>
+              <button
+                className="dash-btn"
+                onClick={() => {
+                  setDeleteError("");
+                  setToDelete(null);
+                }}
+                disabled={deleting}
+              >
                 Batal
               </button>
-              <button className="dash-btn dash-btn--danger" onClick={handleDelete}>
-                <Icon name="trash" /> Ya, hapus
+              <button
+                className="dash-btn dash-btn--danger"
+                onClick={handleDelete}
+                disabled={deleting || borrowedCount(toDelete) > 0}
+              >
+                <Icon name="trash" /> {deleting ? "Menghapus…" : "Ya, hapus"}
               </button>
             </>
           }
@@ -223,9 +263,14 @@ export default function BooksPage() {
             “<strong>{cleanTitle(toDelete.title)}</strong>” karya {toDelete.author} akan dihapus dari katalog.
             Tindakan ini tidak bisa dibatalkan.
           </p>
+          {deleteError && (
+            <div className="dash-notice dash-notice--err" role="alert">
+              <Icon name="alert" /> {deleteError}
+            </div>
+          )}
           {borrowedCount(toDelete) > 0 && (
-            <div className="dash-notice dash-notice--warn">
-              <Icon name="alert" /> Buku ini masih dipinjam {borrowedCount(toDelete)} orang dan belum dikembalikan.
+            <div className="dash-notice dash-notice--warn" role="status">
+              <Icon name="alert" /> Buku ini masih dipinjam {borrowedCount(toDelete)} orang. Kembalikan dahulu sebelum menghapusnya.
             </div>
           )}
         </Modal>
@@ -301,7 +346,7 @@ function AddBookModal({
       }
     >
       <form id="add-book-form" className="dash-form" onSubmit={submit} noValidate>
-        {errors.form && <div className="adm-alert">{errors.form}</div>}
+        {errors.form && <div className="adm-alert" role="alert">{errors.form}</div>}
 
         <Field label="Judul" error={errors.title}>
           <input value={form.title} onChange={(e) => set("title")(e.target.value)} maxLength={255} placeholder="Contoh: Laut Ketenangan" />

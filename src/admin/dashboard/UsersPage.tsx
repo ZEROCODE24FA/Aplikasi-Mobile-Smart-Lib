@@ -68,12 +68,15 @@ export default function UsersPage() {
       </div>
 
       <div className="dash-toolbar">
-        <input
-          type="search"
-          value={search}
-          onChange={(event) => handleSearch(event.target.value)}
-          placeholder="Cari nama, email, atau nomor kartu..."
-        />
+        <label className="dash-search">
+          <span className="sr-only">Cari pengguna</span>
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => handleSearch(event.target.value)}
+            placeholder="Cari nama, email, atau nomor kartu..."
+          />
+        </label>
       </div>
 
       {error && (
@@ -82,7 +85,7 @@ export default function UsersPage() {
         </div>
       )}
 
-      <div className="dash-table-wrap">
+      <div className="dash-tablewrap">
         <table className="dash-table">
           <thead>
             <tr>
@@ -134,6 +137,7 @@ export default function UsersPage() {
         <div>
           <button
             type="button"
+            className="dash-btn"
             disabled={page <= 1 || loading}
             onClick={() => setPage((current) => current - 1)}
           >
@@ -142,6 +146,7 @@ export default function UsersPage() {
 
           <button
             type="button"
+            className="dash-btn"
             disabled={page >= totalPages || loading}
             onClick={() => setPage((current) => current + 1)}
           >

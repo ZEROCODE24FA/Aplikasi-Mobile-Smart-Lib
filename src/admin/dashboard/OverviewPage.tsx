@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Book, Loan, daysLate, formatDate, listBooks, listLoans } from "../data";
+import { Book, Loan, daysLate, daysUntil, formatDate, listBooks, listLoans } from "../data";
 import { StatusBadge } from "./LoansPage";
 import { Empty, Icon, IconName, PageHead } from "./ui";
 
@@ -17,15 +17,15 @@ export default function OverviewPage({ go }: { go: (page: string) => void }) {
   const ready = books && loans;
   const late = (loans ?? []).filter((l) => daysLate(l.dueAt) > 0);
   const soon = (loans ?? []).filter((l) => {
-    const d = daysLate(l.dueAt);
-    return d <= 0 && d >= -3;
+    const d = daysUntil(l.dueAt);
+    return d >= 0 && d <= 3;
   });
 
   const stats: { label: string; value: number | string; icon: IconName; tone: string; to: string }[] = [
     { label: "Judul buku", value: ready ? books.length : "–", icon: "book", tone: "blue", to: "buku" },
     { label: "Sedang dipinjam", value: ready ? loans.length : "–", icon: "loan", tone: "blue", to: "peminjaman" },
     { label: "Terlambat", value: ready ? late.length : "–", icon: "alert", tone: "red", to: "terlambat" },
-    { label: "Jatuh tempo ≤ 3 hari", value: ready ? soon.length : "–", icon: "check", tone: "amber", to: "peminjaman" },
+    { label: "Jatuh tempo ≤ 3 hari", value: ready ? soon.length : "–", icon: "check", tone: "amber", to: "peminjaman-segera" },
   ];
 
   return (
@@ -77,7 +77,7 @@ export default function OverviewPage({ go }: { go: (page: string) => void }) {
         <section className="dash-card">
           <div className="dash-card__head">
             <h2>Segera jatuh tempo</h2>
-            <button className="dash-link" onClick={() => go("peminjaman")}>
+            <button className="dash-link" onClick={() => go("peminjaman-segera")}>
               Semua peminjaman →
             </button>
           </div>

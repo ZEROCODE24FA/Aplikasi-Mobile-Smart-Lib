@@ -29,16 +29,27 @@ export const GENRES = [
 ];
 
 export const COVERS = [
-  "cover-blue",
-  "cover-green",
-  "cover-purple",
-  "cover-orange",
-  "cover-red",
-  "cover-dark",
-];
+  { value: "cover-blue", label: "Biru", css: "linear-gradient(145deg, #5ca9e8, #174c8d)" },
+  { value: "cover-green", label: "Hijau", css: "linear-gradient(145deg, #72b889, #205b46)" },
+  { value: "cover-purple", label: "Ungu", css: "linear-gradient(145deg, #aa82d2, #51326e)" },
+  { value: "cover-orange", label: "Oranye", css: "linear-gradient(145deg, #f3b05f, #bc542e)" },
+  { value: "cover-red", label: "Merah", css: "linear-gradient(145deg, #e78282, #9f2939)" },
+  { value: "cover-dark", label: "Gelap", css: "linear-gradient(145deg, #687184, #202638)" },
+] as const;
+
+const COVER_BACKGROUNDS: Record<string, string> = {
+  ...Object.fromEntries(COVERS.map(({ value, css }) => [value, css])),
+  "cover-midnight": "radial-gradient(circle at 55% 45%, #705682 0 18%, transparent 19%), linear-gradient(145deg, #2e345d, #11152e 65%)",
+  "cover-creative": "linear-gradient(120deg, transparent 42%, rgba(0, 0, 0, .08) 43% 44%, transparent 45%), #fff",
+  "cover-sea": "radial-gradient(circle at 68% 35%, #f7a928 0 5%, transparent 6%), linear-gradient(155deg, #e9a93c 0 36%, #d2594b 37% 60%, #27234c 61%)",
+  "cover-grass": "repeating-linear-gradient(70deg, transparent 0 12px, rgba(255, 255, 255, .04) 13px 14px), linear-gradient(145deg, #3d765f, #153e38)",
+  "cover-vanish": "linear-gradient(60deg, transparent 47%, #5e3478 48% 51%, transparent 52%), linear-gradient(140deg, #ec8579 0 50%, #f4b291 51%)",
+  "cover-tomorrow": "radial-gradient(circle at 50% 72%, #e95542 0 17%, transparent 18%), linear-gradient(#85b9c4 0 45%, #efc6aa 46%)",
+  "cover-pride": "url('/pride-and-prejudice-cover.png') center / cover no-repeat",
+};
 
 export function coverCss(coverClass: string): string {
-  return coverClass || "cover-blue";
+  return COVER_BACKGROUNDS[coverClass] || COVERS[0].css;
 }
 
 export type Book = {
@@ -344,6 +355,15 @@ export function daysLate(dueAt: string): number {
   );
 }
 
+export function daysUntil(dueAt: string): number {
+  const due = parseDate(dueAt);
+  if (Number.isNaN(due.getTime())) return Number.POSITIVE_INFINITY;
+
+  return Math.ceil(
+    (due.getTime() - startOfToday().getTime()) / (1000 * 60 * 60 * 24)
+  );
+}
+
 export function formatDate(value: string): string {
   const date = parseDate(value);
 
@@ -367,19 +387,11 @@ export function cleanTitle(title: string): string {
 export type LoanStatus = "terlambat" | "segera" | "aman";
 
 export function loanStatus(dueAt: string): LoanStatus {
-  const late = daysLate(dueAt);
+  const remaining = daysUntil(dueAt);
 
-  if (late > 0) return "terlambat";
+  if (remaining < 0) return "terlambat";
 
-  const due = parseDate(dueAt);
-  const today = startOfToday();
-
-  const daysRemaining = Math.ceil(
-    (due.getTime() - today.getTime()) /
-      (1000 * 60 * 60 * 24)
-  );
-
-  if (daysRemaining <= 3) return "segera";
+  if (remaining <= 3) return "segera";
 
   return "aman";
 }
