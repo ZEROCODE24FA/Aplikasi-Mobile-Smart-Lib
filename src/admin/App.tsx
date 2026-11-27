@@ -24,7 +24,10 @@ const PREVIEW =
 
 function readPage(): string {
   const id = window.location.hash.replace(/^#*\/?/, "");
-  return PAGES.some((p) => p.id === id) ? id : "ringkasan";
+  return id === "peminjaman-segera" ||
+    PAGES.some((p) => p.id === id)
+    ? id
+    : "ringkasan";
 }
 
 export default function App() {
@@ -58,7 +61,7 @@ export default function App() {
 
   const go = useCallback((id: string) => {
     window.location.hash = `/${id}`;
-    window.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
   const logout = useCallback(() => {
@@ -78,13 +81,18 @@ export default function App() {
   return (
     <Layout
       admin={session.admin}
-      page={page}
+      page={page === "peminjaman-segera" ? "peminjaman" : page}
       go={go}
       onLogout={logout}
     >
       {page === "ringkasan" && <OverviewPage go={go} />}
       {page === "buku" && <BooksPage />}
-      {page === "peminjaman" && <LoansPage />}
+      {(page === "peminjaman" || page === "peminjaman-segera") && (
+        <LoansPage
+          key={page}
+          initialFilter={page === "peminjaman-segera" ? "soon" : "all"}
+        />
+      )}
       {page === "terlambat" && <OverduePage />}
       {page === "denda" && <FinesPage />}
       {page === "pengguna" && <UsersPage />}

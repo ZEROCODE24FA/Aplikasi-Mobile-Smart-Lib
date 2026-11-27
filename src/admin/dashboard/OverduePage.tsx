@@ -75,7 +75,15 @@ export default function OverduePage() {
                   <a className="dash-btn dash-btn--wa" href={whatsappLink(l)} target="_blank" rel="noreferrer">
                     <Icon name="chat" /> WhatsApp
                   </a>
-                  <a className="dash-btn" href={mailLink(l)}>
+                  <a
+                    className={`dash-btn dash-btn--mail${l.email ? "" : " is-disabled"}`}
+                    href={l.email ? mailLink(l) : undefined}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-disabled={!l.email}
+                    aria-label={`Kirim pengingat email ke ${l.borrower}`}
+                    title={l.email ? "Buka aplikasi email" : "Alamat email belum tersedia"}
+                  >
                     <Icon name="mail" /> Email
                   </a>
                   <button className="dash-btn" onClick={() => copy(l)}>

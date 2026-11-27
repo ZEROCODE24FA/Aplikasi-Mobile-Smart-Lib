@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import {
+  getDocument,
+  GlobalWorkerOptions,
+  type PDFDocumentProxy,
+  type PDFPageProxy,
+} from "pdfjs-dist"
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 
-type IconName = "search" | "bell" | "arrow" | "chevron" | "bookmark" | "headphones" | "book" | "menu" | "close" | "sparkle" | "chat" | "instagram" | "facebook" | "mail" | "lock" | "user" | "eye" | "phone" | "logout" | "card"
+GlobalWorkerOptions.workerSrc = pdfWorkerUrl
+
+type IconName = "search" | "bell" | "arrow" | "chevron" | "bookmark" | "headphones" | "book" | "menu" | "close" | "sparkle" | "mail" | "lock" | "user" | "eye" | "phone" | "logout" | "card"
 
 interface IconProps {
   name: IconName
@@ -49,19 +58,6 @@ function Icon({ name, size = 20 }: IconProps) {
     close: <path d="m6 6 12 12M18 6 6 18" />,
     sparkle: (
       <path d="m12 2 1.6 6.4L20 10l-6.4 1.6L12 18l-1.6-6.4L4 10l6.4-1.6z" />
-    ),
-    chat: (
-      <path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" />
-    ),
-    instagram: (
-      <>
-        <rect x="3" y="3" width="18" height="18" rx="5" />
-        <circle cx="12" cy="12" r="4" />
-        <circle cx="17.5" cy="6.5" r=".5" fill="currentColor" />
-      </>
-    ),
-    facebook: (
-      <path d="M14 8h3V4h-3c-3 0-5 2-5 5v3H6v4h3v6h4v-6h3l1-4h-4V9c0-.7.3-1 1-1z" />
     ),
     mail: (
       <>
@@ -248,7 +244,201 @@ function BookCover({
   )
 }
 
-type View = "home" | "login" | "register" | "dashboard"
+function PdfPage({
+  pdf,
+  pageNumber,
+  scrollContainer,
+  aspectRatio,
+  onError,
+}: {
+  pdf: PDFDocumentProxy
+  pageNumber: number
+  scrollContainer: HTMLDivElement
+  aspectRatio: string
+  onError: (message: string) => void
+}) {
+  const pageRef = useRef<HTMLDivElement | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+
+  useEffect(() => {
+    const pageElement = pageRef.current
+    const canvas = canvasRef.current
+    if (!pageElement || !canvas) return
+
+    let active = true
+    let renderTask: ReturnType<PDFPageProxy["render"]> | undefined
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return
+        observer.disconnect()
+
+        void pdf
+          .getPage(pageNumber)
+          .then((page) => {
+            if (!active) return
+            const viewport = page.getViewport({ scale: 1 })
+            const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
+            canvas.width = Math.ceil(viewport.width * pixelRatio)
+            canvas.height = Math.ceil(viewport.height * pixelRatio)
+            canvas.style.width = "100%"
+            canvas.style.height = "auto"
+            const context = canvas.getContext("2d")
+            if (!context) throw new Error("Canvas pembaca PDF tidak tersedia.")
+            renderTask = page.render({
+              canvas,
+              canvasContext: context,
+              viewport: page.getViewport({ scale: pixelRatio }),
+            })
+            return renderTask.promise
+          })
+          .catch((error: unknown) => {
+            if (active) {
+              onError(
+                error instanceof Error
+                  ? error.message
+                  : "Halaman E-Book tidak dapat ditampilkan.",
+              )
+            }
+          })
+      },
+      { root: scrollContainer, rootMargin: "800px 0px" },
+    )
+
+    observer.observe(pageElement)
+    return () => {
+      active = false
+      observer.disconnect()
+      renderTask?.cancel()
+    }
+  }, [onError, pageNumber, pdf, scrollContainer])
+
+  return (
+    <div
+      className="ebook-pdf-page"
+      ref={pageRef}
+      style={{ aspectRatio }}
+      aria-label={`Halaman ${pageNumber}`}
+    >
+      <canvas ref={canvasRef} />
+    </div>
+  )
+}
+
+function PdfDocumentReader({
+  src,
+  onComplete,
+  onError,
+}: {
+  src: string
+  onComplete: () => void
+  onError: (message: string) => void
+}) {
+  const scrollContainer = useRef<HTMLDivElement | null>(null)
+  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
+  const [pageRatios, setPageRatios] = useState<string[]>([])
+  const [loadingError, setLoadingError] = useState("")
+  const completed = useRef(false)
+
+  useEffect(() => {
+    let active = true
+    const loadingTask = getDocument({ url: src })
+    setPdf(null)
+    setPageRatios([])
+    setLoadingError("")
+
+    void loadingTask.promise
+      .then(async (document) => {
+        const ratios = await Promise.all(
+          Array.from({ length: document.numPages }, async (_, index) => {
+            const page = await document.getPage(index + 1)
+            const viewport = page.getViewport({ scale: 1 })
+            return `${viewport.width} / ${viewport.height}`
+          }),
+        )
+        if (active) {
+          setPageRatios(ratios)
+          setPdf(document)
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+        const message =
+          error instanceof Error
+            ? error.message
+            : "PDF tidak dapat dibuka."
+        setLoadingError(message)
+        onError(message)
+      })
+
+    return () => {
+      active = false
+      void loadingTask.destroy()
+    }
+  }, [onError, src])
+
+  function handleScroll() {
+    const element = scrollContainer.current
+    if (
+      element &&
+      !completed.current &&
+      element.scrollHeight - element.scrollTop - element.clientHeight <= 48
+    ) {
+      completed.current = true
+      onComplete()
+    }
+  }
+
+  if (loadingError) {
+    return <p className="ebook-reader-status ebook-reader-error">{loadingError}</p>
+  }
+
+  return (
+    <div
+      className="ebook-reader-content"
+      ref={scrollContainer}
+      onScroll={handleScroll}
+      onWheel={handleScroll}
+    >
+      {pdf ? (
+        Array.from({ length: pdf.numPages }, (_, index) => (
+          <PdfPage
+            key={index + 1}
+            pdf={pdf}
+            pageNumber={index + 1}
+            scrollContainer={scrollContainer.current!}
+            aspectRatio={pageRatios[index] || "0.77 / 1"}
+            onError={onError}
+          />
+        ))
+      ) : (
+        <p className="ebook-reader-status">Menyiapkan halaman E-Book...</p>
+      )}
+    </div>
+  )
+}
+
+type View = "home" | "login" | "register" | "dashboard" | "loans"
+type DashboardTab = "overview" | "shelf" | "profile" | "loans"
+type FooterInfo = "accessibility" | "privacy" | "terms"
+
+const footerInfoContent: Record<FooterInfo, { title: string; description: string }> = {
+  accessibility: {
+    title: "Aksesibilitas",
+    description:
+      "Gunakan Tab untuk berpindah antar kontrol, Enter atau Spasi untuk memilih, dan Escape untuk menutup dialog.",
+  },
+  privacy: {
+    title: "Privasi",
+    description:
+      "Informasi kebijakan privasi resmi belum tersedia di aplikasi ini.",
+  },
+  terms: {
+    title: "Ketentuan",
+    description:
+      "Informasi ketentuan penggunaan resmi belum tersedia di aplikasi ini.",
+  },
+}
 
 function AuthView({
   mode,
@@ -478,6 +668,8 @@ function Dashboard({
   profile,
   loans,
   savedBooks,
+  readBookIds,
+  initialTab,
   loading,
   error,
   onRetry,
@@ -490,6 +682,8 @@ function Dashboard({
   profile: MemberProfile | null
   loans: MemberLoan[]
   savedBooks: CatalogBook[]
+  readBookIds: number[]
+  initialTab: DashboardTab
   loading: boolean
   error: string
   onRetry: () => void
@@ -498,9 +692,7 @@ function Dashboard({
   onOpenBook: (book: CatalogBook) => void
   onRemoveSaved: (book: CatalogBook) => void
 }) {
-  const [activeTab, setActiveTab] = useState<"overview" | "shelf" | "profile">(
-    "overview",
-  )
+  const [activeTab, setActiveTab] = useState<DashboardTab>(initialTab)
 
   if (!isSignedIn) {
     return (
@@ -595,6 +787,12 @@ function Dashboard({
             >
               <Icon name="card" size={17} /> Info pengguna
             </button>
+            <button
+              className={activeTab === "loans" ? "active" : ""}
+              onClick={() => setActiveTab("loans")}
+            >
+              <Icon name="book" size={17} /> Pinjaman & pesanan
+            </button>
           </nav>
         </div>
         <button className="signout" onClick={onSignOut}>
@@ -630,7 +828,9 @@ function Dashboard({
                     ? "Ringkasan aktivitas akun perpustakaanmu."
                     : activeTab === "shelf"
                       ? "Koleksi buku yang kamu simpan."
-                      : "Informasi akun perpustakaanmu."}
+                      : activeTab === "profile"
+                        ? "Informasi akun perpustakaanmu."
+                        : "Riwayat pinjaman yang tercatat di akunmu."}
                 </p>
               </div>
               {activeTab !== "profile" && (
@@ -662,8 +862,8 @@ function Dashboard({
                       <span>DATA DARI PERPUSTAKAAN</span>
                       <h2>Pinjaman aktif</h2>
                     </div>
-                    <button onClick={() => setActiveTab("shelf")}>
-                      Buka rak saya →
+                    <button onClick={() => setActiveTab("loans")}>
+                      Lihat semua pinjaman →
                     </button>
                   </div>
                   <div className="loan-list">
@@ -681,6 +881,11 @@ function Dashboard({
                               <span>{loan.book.type}</span>
                               <h3>{loan.book.title.replace(/\n/g, " ")}</h3>
                               <p>{loan.book.author}</p>
+                              {readBookIds.includes(loan.book.id) && (
+                                <span className="book-read-badge">
+                                  Sudah dibaca
+                                </span>
+                              )}
                               <div className="progress-meta">
                                 <span>
                                   {loan.dueAt
@@ -744,6 +949,11 @@ function Dashboard({
                           </span>
                           <h3>{book.title.replace(/\n/g, " ")}</h3>
                           <p>{book.author}</p>
+                          {readBookIds.includes(book.id) && (
+                            <span className="book-read-badge">
+                              Sudah dibaca
+                            </span>
+                          )}
                           <button
                             className="dashboard-remove-book"
                             onClick={() => onRemoveSaved(book)}
@@ -805,6 +1015,80 @@ function Dashboard({
                 </dl>
               </section>
             )}
+
+            {activeTab === "loans" && (
+              <section className="current-loans dashboard-panel">
+                <div className="widget-head">
+                  <div>
+                    <span>DATA DARI PERPUSTAKAAN</span>
+                    <h2>Pinjaman & pesanan</h2>
+                  </div>
+                  <button onClick={() => setActiveTab("overview")}>
+                    Kembali ke ringkasan →
+                  </button>
+                </div>
+                <p className="loan-flow-note">
+                  Daftar ini menampilkan pinjaman yang sudah tercatat di akun.
+                  Permintaan pengambilan buku belum dihitung sebagai pinjaman
+                  aktif.
+                </p>
+                {loans.length ? (
+                  <div className="loan-list">
+                    {loans.map((loan) => (
+                      <article key={loan.id}>
+                        <BookCover
+                          book={{ ...covers[0], ...loan.book }}
+                          small
+                        />
+                        <div className="loan-copy">
+                          <span>{loan.book.type}</span>
+                          <h3>{loan.book.title.replace(/\n/g, " ")}</h3>
+                          <p>{loan.book.author}</p>
+                          {readBookIds.includes(loan.book.id) && (
+                            <span className="book-read-badge">
+                              Sudah dibaca
+                            </span>
+                          )}
+                          <div className="progress-meta">
+                            <span>
+                              {loan.dueAt
+                                ? `Jatuh tempo ${new Intl.DateTimeFormat(
+                                    "id-ID",
+                                  ).format(
+                                    new Date(`${loan.dueAt}T00:00:00`),
+                                  )}`
+                                : "Tanggal jatuh tempo belum tersedia"}
+                            </span>
+                            <b
+                              className={`loan-status ${
+                                loan.status === "dipinjam"
+                                  ? "active"
+                                  : "returned"
+                              }`}
+                            >
+                              {loan.status === "dipinjam"
+                                ? loan.isOverdue
+                                  ? "Terlambat"
+                                  : "Dipinjam"
+                                : loan.status === "dikembalikan"
+                                  ? "Dikembalikan"
+                                  : loan.status}
+                            </b>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="dashboard-empty">
+                    <p>Belum ada pinjaman yang tercatat di akunmu.</p>
+                    <button onClick={() => onNavigate("home")}>
+                      Jelajahi katalog <Icon name="arrow" size={16} />
+                    </button>
+                  </div>
+                )}
+              </section>
+            )}
           </>
         ) : null}
       </section>
@@ -822,6 +1106,7 @@ export default function App() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [toast, setToast] = useState("")
   const [view, setView] = useState<View>("home")
+  const [footerInfo, setFooterInfo] = useState<FooterInfo | null>(null)
   const [authToken, setAuthToken] = useState(
     () =>
       localStorage.getItem("smartlib-token") ||
@@ -831,6 +1116,7 @@ export default function App() {
   const signedIn = Boolean(authToken)
   const [profileOpen, setProfileOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>([])
   const [heroSlide, setHeroSlide] = useState(0)
   const [memberProfile, setMemberProfile] = useState<MemberProfile | null>(null)
   const [memberLoans, setMemberLoans] = useState<MemberLoan[]>([])
@@ -842,10 +1128,28 @@ export default function App() {
   const [booksLoading, setBooksLoading] = useState(true)
   const [booksError, setBooksError] = useState("")
   const [selectedBook, setSelectedBook] = useState<CatalogBook | null>(null)
+  const [coverPreview, setCoverPreview] = useState<CatalogBook | null>(null)
   const [pdfUrl, setPdfUrl] = useState("")
   const [pdfLoading, setPdfLoading] = useState(false)
   const [pdfError, setPdfError] = useState("")
   const [pickupBookedId, setPickupBookedId] = useState<number | null>(null)
+  const [readBookIds, setReadBookIds] = useState<number[]>(() => {
+    const stored = localStorage.getItem("smartlib-read-books")
+    if (!stored) return []
+
+    try {
+      const parsed: unknown = JSON.parse(stored)
+      return Array.isArray(parsed)
+        ? parsed.filter(
+            (id): id is number =>
+              typeof id === "number" && Number.isSafeInteger(id) && id > 0,
+          )
+        : []
+    } catch (error) {
+      console.error("Status baca tersimpan tidak dapat dibaca.", error)
+      return []
+    }
+  })
   const pdfRequest = useRef<AbortController | null>(null)
   const shelfStripRef = useRef<HTMLDivElement | null>(null)
   const [readerId, setReaderId] = useState<number | null>(() => {
@@ -856,6 +1160,80 @@ export default function App() {
   const [readerUrl, setReaderUrl] = useState("")
   const [readerLoading, setReaderLoading] = useState(false)
   const [readerError, setReaderError] = useState("")
+
+  function markBookAsRead(bookId: number) {
+    if (readBookIds.includes(bookId)) return
+
+    const nextReadBookIds = [...readBookIds, bookId]
+    try {
+      localStorage.setItem(
+        "smartlib-read-books",
+        JSON.stringify(nextReadBookIds),
+      )
+    } catch (error) {
+      console.error("Status baca tidak dapat disimpan.", error)
+      setToast("Status baca hanya tersimpan selama halaman ini terbuka.")
+    }
+    setReadBookIds(nextReadBookIds)
+  }
+
+  useEffect(() => {
+    if (!selectedBook && !footerInfo && !coverPreview) return
+
+    const scrollY = window.scrollY
+    const body = document.body
+    const root = document.documentElement
+    const previousStyles = {
+      position: body.style.position,
+      top: body.style.top,
+      width: body.style.width,
+      overflow: body.style.overflow,
+      scrollBehavior: root.style.scrollBehavior,
+    }
+
+    body.style.position = "fixed"
+    body.style.top = `-${scrollY}px`
+    body.style.width = "100%"
+    body.style.overflow = "hidden"
+
+    return () => {
+      body.style.position = previousStyles.position
+      body.style.top = previousStyles.top
+      body.style.width = previousStyles.width
+      body.style.overflow = previousStyles.overflow
+      root.style.scrollBehavior = "auto"
+      window.scrollTo(0, scrollY)
+      root.style.scrollBehavior = previousStyles.scrollBehavior
+    }
+  }, [coverPreview, footerInfo, selectedBook])
+
+  useEffect(() => {
+    function syncReadBookIds(event: StorageEvent) {
+      if (event.key !== "smartlib-read-books") return
+      if (!event.newValue) {
+        setReadBookIds([])
+        return
+      }
+
+      try {
+        const parsed: unknown = JSON.parse(event.newValue)
+        if (Array.isArray(parsed)) {
+          setReadBookIds(
+            parsed.filter(
+              (id): id is number =>
+                typeof id === "number" && Number.isSafeInteger(id) && id > 0,
+            ),
+          )
+        }
+      } catch (error) {
+        console.error("Status baca tersimpan tidak dapat dibaca.", error)
+        setToast("Status baca dari tab lain tidak dapat dimuat.")
+      }
+    }
+
+    window.addEventListener("storage", syncReadBookIds)
+    return () => window.removeEventListener("storage", syncReadBookIds)
+  }, [])
 
   useEffect(() => {
     return () => {
@@ -868,13 +1246,28 @@ export default function App() {
 
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        closeBookDetails()
+        if (coverPreview) {
+          setCoverPreview(null)
+        } else {
+          closeBookDetails()
+        }
       }
     }
 
     document.addEventListener("keydown", closeOnEscape)
     return () => document.removeEventListener("keydown", closeOnEscape)
-  }, [selectedBook])
+  }, [coverPreview, selectedBook])
+
+  useEffect(() => {
+    if (!footerInfo) return
+
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setFooterInfo(null)
+    }
+
+    document.addEventListener("keydown", closeOnEscape)
+    return () => document.removeEventListener("keydown", closeOnEscape)
+  }, [footerInfo])
 
   useEffect(() => {
     let active = true
@@ -1135,6 +1528,7 @@ export default function App() {
     pdfRequest.current?.abort()
     pdfRequest.current = null
     setSelectedBook(null)
+    setCoverPreview(null)
     setPdfUrl("")
     setPdfLoading(false)
     setPdfError("")
@@ -1196,6 +1590,9 @@ export default function App() {
       <main className="ebook-reader-page">
         <header className="ebook-reader-topbar">
           <strong>SmartLib UNS · E-Book</strong>
+          {readBookIds.includes(readerId) && (
+            <span className="book-read-badge">Sudah dibaca</span>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -1216,10 +1613,10 @@ export default function App() {
           </div>
         )}
         {readerUrl && (
-          <iframe
-            className="ebook-reader-frame"
+          <PdfDocumentReader
             src={readerUrl}
-            title="Pembaca E-Book"
+            onComplete={() => markBookAsRead(readerId)}
+            onError={setReaderError}
           />
         )}
       </main>
@@ -1232,6 +1629,25 @@ export default function App() {
       .slice(0, 2)
       .map((part) => part[0]?.toUpperCase() || "")
       .join("") || "SL"
+  const notificationIds = [
+    ...(pickupBookedId === null ? [] : [`pickup-${pickupBookedId}`]),
+    ...books.slice(0, 3).map((book) => `book-${book.id}`),
+  ]
+  const unreadNotificationCount = notificationIds.filter(
+    (id) => !readNotificationIds.includes(id),
+  ).length
+
+  function markNotificationAsRead(id: string) {
+    setReadNotificationIds((current) =>
+      current.includes(id) ? current : [...current, id],
+    )
+  }
+
+  function markAllNotificationsAsRead() {
+    setReadNotificationIds((current) =>
+      Array.from(new Set([...current, ...notificationIds])),
+    )
+  }
 
   return (
     <div className="page-shell">
@@ -1258,7 +1674,14 @@ export default function App() {
               ×
             </button>
             <div className="book-dialog-heading">
-              <BookCover book={selectedBook} small />
+              <button
+                type="button"
+                className="book-dialog-cover-button"
+                onClick={() => setCoverPreview(selectedBook)}
+                aria-label={`Perbesar sampul ${selectedBook.title.replace(/\n/g, " ")}`}
+              >
+                <BookCover book={selectedBook} small />
+              </button>
               <div>
                 <p className="eyebrow">
                   <span />{" "}
@@ -1272,6 +1695,9 @@ export default function App() {
                   {selectedBook.title.replace(/\n/g, " ")}
                 </h2>
                 <p>{selectedBook.author}</p>
+                {readBookIds.includes(selectedBook.id) && (
+                  <span className="book-read-badge">Sudah dibaca</span>
+                )}
               </div>
             </div>
             <div className="book-dialog-content">
@@ -1337,6 +1763,10 @@ export default function App() {
                       <p>
                         Tunjukkan kartu anggota dan kode ini kepada petugas sirkulasi.
                       </p>
+                      <p className="pickup-loan-note">
+                        Permintaan pengambilan ini belum dihitung sebagai pinjaman
+                        aktif. Data pinjaman mengikuti catatan akun perpustakaan.
+                      </p>
                     </div>
                     <div className="pickup-code">
                       <strong>SL-{String(selectedBook.id).padStart(4, "0")}</strong>
@@ -1376,7 +1806,10 @@ export default function App() {
                       <button
                         type="button"
                         className="book-dialog-action"
-                        onClick={() => setPickupBookedId(selectedBook.id)}
+                        onClick={() => {
+                          markBookAsRead(selectedBook.id)
+                          setPickupBookedId(selectedBook.id)
+                        }}
                       >
                         Buat permintaan pengambilan
                         <Icon name="arrow" size={17} />
@@ -1405,6 +1838,60 @@ export default function App() {
           </section>
         </div>
       )}
+      {coverPreview && (
+        <div
+          className="cover-preview-backdrop"
+          onClick={() => setCoverPreview(null)}
+        >
+          <section
+            className="cover-preview-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cover-preview-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="cover-preview-close"
+              onClick={() => setCoverPreview(null)}
+              aria-label="Tutup sampul buku"
+            >
+              ×
+            </button>
+            <BookCover book={coverPreview} />
+            <h2 id="cover-preview-title">
+              {coverPreview.title.replace(/\n/g, " ")}
+            </h2>
+            <p>{coverPreview.author}</p>
+          </section>
+        </div>
+      )}
+      {footerInfo && (
+        <div
+          className="footer-info-backdrop"
+          onClick={() => setFooterInfo(null)}
+        >
+          <section
+            className="footer-info-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="footer-info-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="footer-info-close"
+              onClick={() => setFooterInfo(null)}
+              aria-label="Tutup informasi"
+            >
+              ×
+            </button>
+            <p className="eyebrow"><span /> SMARTLIB UNS</p>
+            <h2 id="footer-info-title">{footerInfoContent[footerInfo].title}</h2>
+            <p>{footerInfoContent[footerInfo].description}</p>
+          </section>
+        </div>
+      )}
       <header className="site-header">
         <a
           href="#top"
@@ -1416,6 +1903,7 @@ export default function App() {
           <span>SmartLib UNS</span>
         </a>
         <nav
+          id="primary-navigation"
           className={mobileOpen ? "nav-links open" : "nav-links"}
           aria-label="Navigasi utama"
         >
@@ -1460,16 +1948,21 @@ export default function App() {
         <div className="header-actions">
           <button
             className="icon-button notification"
-            aria-label="Buka pemberitahuan"
+            aria-label={`Buka pemberitahuan${
+              unreadNotificationCount
+                ? `, ${unreadNotificationCount} belum dibaca`
+                : ""
+            }`}
             aria-expanded={notificationsOpen}
             onClick={() => {
               setNotificationsOpen(!notificationsOpen)
               setProfileOpen(false)
+              setMobileOpen(false)
             }}
           >
             <Icon name="bell" size={19} />
-            {books.slice(0, 3).length > 0 && (
-              <span>{books.slice(0, 3).length}</span>
+            {unreadNotificationCount > 0 && (
+              <span>{unreadNotificationCount}</span>
             )}
           </button>
           {notificationsOpen && (
@@ -1487,11 +1980,30 @@ export default function App() {
                   ×
                 </button>
               </div>
+              <div className="notification-actions">
+                <span>
+                  {unreadNotificationCount
+                    ? `${unreadNotificationCount} belum dibaca`
+                    : "Semua sudah dibaca"}
+                </span>
+                <button
+                  type="button"
+                  onClick={markAllNotificationsAsRead}
+                  disabled={unreadNotificationCount === 0}
+                >
+                  Tandai semua dibaca
+                </button>
+              </div>
               {pickupBookedId && (
                 <button
-                  className="notification-item"
+                  className={`notification-item ${
+                    readNotificationIds.includes(`pickup-${pickupBookedId}`)
+                      ? "read"
+                      : ""
+                  }`}
                   type="button"
                   onClick={() => {
+                    markNotificationAsRead(`pickup-${pickupBookedId}`)
                     const bookedBook = books.find((book) => book.id === pickupBookedId)
                     if (bookedBook) openBookDetails(bookedBook)
                     setNotificationsOpen(false)
@@ -1501,25 +2013,39 @@ export default function App() {
                   <div>
                     <strong>Permintaan pengambilan dibuat</strong>
                     <p>Ambil buku sesuai kode pengambilan di perpustakaan.</p>
-                    <small>Baru saja</small>
+                    <small>
+                      {readNotificationIds.includes(`pickup-${pickupBookedId}`)
+                        ? "Sudah dibaca · Baru saja"
+                        : "Baru saja"}
+                    </small>
                   </div>
                 </button>
               )}
               {books.slice(0, 3).map((book) => (
                 <button
-                  className="notification-item"
+                  className={`notification-item ${
+                    readNotificationIds.includes(`book-${book.id}`)
+                      ? "read"
+                      : ""
+                  }`}
                   type="button"
                   key={book.id}
                   onClick={() => {
+                    markNotificationAsRead(`book-${book.id}`)
                     openBookDetails(book)
                     setNotificationsOpen(false)
                   }}
+                  aria-label={`Buku baru: ${book.title.replace(/\n/g, " ")}. Klik untuk membaca pemberitahuan dan melihat detail buku.`}
                 >
                   <b className="notification-icon">B</b>
                   <div>
                     <strong>Buku baru: {book.title.replace(/\n/g, " ")}</strong>
                     <p>{book.author} · Koleksi terbaru</p>
-                    <small>Lihat detail buku</small>
+                    <small>
+                      {readNotificationIds.includes(`book-${book.id}`)
+                        ? "Sudah dibaca · Lihat detail buku"
+                        : "Lihat detail buku"}
+                    </small>
                   </div>
                 </button>
               ))}
@@ -1534,9 +2060,15 @@ export default function App() {
             className={signedIn ? "avatar signed-in" : "avatar"}
             aria-label="Buka profil"
             aria-expanded={signedIn ? profileOpen : undefined}
-            onClick={() =>
-              signedIn ? setProfileOpen(!profileOpen) : setView("dashboard")
-            }
+            onClick={() => {
+              setNotificationsOpen(false)
+              setMobileOpen(false)
+              if (signedIn) {
+                setProfileOpen(!profileOpen)
+              } else {
+                setView("dashboard")
+              }
+            }}
           >
             {signedIn ? memberInitials : <Icon name="user" size={16} />}
           </button>
@@ -1593,8 +2125,14 @@ export default function App() {
           )}
           <button
             className="mobile-menu"
-            onClick={() => setMobileOpen(!mobileOpen)}
+            onClick={() => {
+              setMobileOpen(!mobileOpen)
+              setNotificationsOpen(false)
+              setProfileOpen(false)
+            }}
             aria-label="Buka atau tutup menu"
+            aria-expanded={mobileOpen}
+            aria-controls="primary-navigation"
           >
             <Icon name={mobileOpen ? "close" : "menu"} />
           </button>
@@ -1619,12 +2157,15 @@ export default function App() {
             setView("dashboard")
           }}
         />
-      ) : view === "dashboard" ? (
+      ) : view === "dashboard" || view === "loans" ? (
         <Dashboard
+          key={view}
           isSignedIn={signedIn}
           profile={memberProfile}
           loans={memberLoans}
           savedBooks={savedBooks}
+          readBookIds={readBookIds}
+          initialTab={view === "loans" ? "loans" : "overview"}
           loading={dashboardLoading}
           error={dashboardError}
           onRetry={() => setDashboardReloadKey((current) => current + 1)}
@@ -1675,7 +2216,7 @@ export default function App() {
                     Lanjutkan membaca <Icon name="chevron" size={17} />
                   </button>
                 </div>
-                <div className="welcome-card">
+                <a className="welcome-card" href="#discover">
                   <div className="welcome-icon">
                     <Icon name="sparkle" size={18} />
                   </div>
@@ -1683,17 +2224,10 @@ export default function App() {
                     <span>REKOMENDASI SMARTLIB</span>
                     <strong>Temukan bacaan baru dari katalog kami</strong>
                   </div>
-                  <button
-                    aria-label="Lihat rekomendasi"
-                    onClick={() =>
-                      document
-                        .querySelector("#discover")
-                        ?.scrollIntoView({ behavior: "smooth" })
-                    }
-                  >
+                  <span className="welcome-card-arrow" aria-hidden="true">
                     <Icon name="arrow" size={18} />
-                  </button>
-                </div>
+                  </span>
+                </a>
               </div>
               <div className="hero-showcase" aria-label="Buku populer">
                 <span className="trend-label">
@@ -1760,8 +2294,8 @@ export default function App() {
                   </h2>
                 </div>
                 <p>
-                  Jelajahi lebih dari 2,4 juta judul dalam berbagai format,
-                  suasana, dan bidang pengetahuan.
+                  Jelajahi koleksi buku dalam berbagai format, suasana, dan
+                  bidang pengetahuan.
                 </p>
               </div>
               <div className="search-matrix">
@@ -1865,6 +2399,19 @@ export default function App() {
                     <article
                       className={`book-card book-card-${index + 1}`}
                       key={book.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Lihat detail ${book.title.replace(/\n/g, " ")} oleh ${book.author}`}
+                      onClick={() => openBookDetails(book)}
+                      onKeyDown={(event) => {
+                        if (
+                          event.target === event.currentTarget &&
+                          (event.key === "Enter" || event.key === " ")
+                        ) {
+                          event.preventDefault()
+                          openBookDetails(book)
+                        }
+                      }}
                     >
                       <div className="book-visual">
                         <div className={`book-glow ${book.className}`} />
@@ -1873,7 +2420,10 @@ export default function App() {
                           className={`save-button ${
                             saved.includes(book.id) ? "saved" : ""
                           }`}
-                          onClick={() => toggleSavedBook(book)}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            toggleSavedBook(book)
+                          }}
                           disabled={savingBookIds.includes(book.id)}
                           aria-label={
                             saved.includes(book.id)
@@ -1901,7 +2451,8 @@ export default function App() {
                               : `${book.type} instan`}
                           </span>
                           <button
-                            onClick={() => {
+                            onClick={(event) => {
+                              event.stopPropagation()
                               openBookDetails(book)
                             }}
                           >
@@ -2064,24 +2615,6 @@ export default function App() {
                   <br />
                   insan yang terus belajar.
                 </p>
-                <div className="socials">
-                  <a
-                    href="https://www.instagram.com/unsofficial/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="Instagram UNS"
-                  >
-                    <Icon name="instagram" />
-                  </a>
-                  <a
-                    href="https://www.facebook.com/UNSOfficial/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="Facebook UNS"
-                  >
-                    <Icon name="facebook" />
-                  </a>
-                </div>
               </div>
               <div className="footer-col">
                 <h4>Kunjungi</h4>
@@ -2116,28 +2649,20 @@ export default function App() {
               <div className="footer-col">
                 <h4>Perpustakaanmu</h4>
                 <button onClick={() => setView("dashboard")}>Akun saya</button>
-                <button onClick={() => setView("dashboard")}>
+                <button onClick={() => setView("loans")}>
                   Pinjaman & pesanan
                 </button>
                 <button onClick={() => setView("register")}>
                   Dapatkan kartu anggota
-                </button>
-                <button
-                  className="chat-button"
-                  onClick={() =>
-                    window.location.assign("mailto:perpustakaan@uns.ac.id")
-                  }
-                >
-                  <Icon name="chat" size={17} /> Hubungi pustakawan <i />
                 </button>
               </div>
             </div>
             <div className="footer-bottom">
               <span>© 2025 SmartLib UNS</span>
               <div>
-                <button type="button" onClick={() => showToast("Informasi aksesibilitas segera tersedia.")}>Aksesibilitas</button>
-                <button type="button" onClick={() => showToast("Kebijakan privasi SmartLib UNS.")}>Privasi</button>
-                <button type="button" onClick={() => showToast("Ketentuan penggunaan perpustakaan.")}>Ketentuan</button>
+                <button type="button" onClick={() => setFooterInfo("accessibility")}>Aksesibilitas</button>
+                <button type="button" onClick={() => setFooterInfo("privacy")}>Privasi</button>
+                <button type="button" onClick={() => setFooterInfo("terms")}>Ketentuan</button>
               </div>
               <span>Dibuat untuk insan pembelajar</span>
             </div>
