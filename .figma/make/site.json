@@ -1,5 +1,5 @@
 {
-  "description": "Browse and reserve books, borrow e-books and audiobooks, track checkouts, and discover trending reads and local library events.",
+  "description": "Browse the physical-book and e-book catalog, save books to your shelf, track loans, and read available e-books.",
   "robots": {
     "index": false
   },
