@@ -8,13 +8,11 @@ import { getToken, clearToken } from "./auth";
 
 export type BookFormat =
   | "Fisik"
-  | "Buku Elektronik"
-  | "Buku Audio";
+  | "Buku Elektronik";
 
 export const FORMATS: BookFormat[] = [
   "Fisik",
   "Buku Elektronik",
-  "Buku Audio",
 ];
 
 export const GENRES = [
@@ -41,7 +39,6 @@ const COVER_BACKGROUNDS: Record<string, string> = {
   ...Object.fromEntries(COVERS.map(({ value, css }) => [value, css])),
   "cover-midnight": "radial-gradient(circle at 55% 45%, #705682 0 18%, transparent 19%), linear-gradient(145deg, #2e345d, #11152e 65%)",
   "cover-creative": "linear-gradient(120deg, transparent 42%, rgba(0, 0, 0, .08) 43% 44%, transparent 45%), #fff",
-  "cover-sea": "radial-gradient(circle at 68% 35%, #f7a928 0 5%, transparent 6%), linear-gradient(155deg, #e9a93c 0 36%, #d2594b 37% 60%, #27234c 61%)",
   "cover-grass": "repeating-linear-gradient(70deg, transparent 0 12px, rgba(255, 255, 255, .04) 13px 14px), linear-gradient(145deg, #3d765f, #153e38)",
   "cover-vanish": "linear-gradient(60deg, transparent 47%, #5e3478 48% 51%, transparent 52%), linear-gradient(140deg, #ec8579 0 50%, #f4b291 51%)",
   "cover-tomorrow": "radial-gradient(circle at 50% 72%, #e95542 0 17%, transparent 18%), linear-gradient(#85b9c4 0 45%, #efc6aa 46%)",

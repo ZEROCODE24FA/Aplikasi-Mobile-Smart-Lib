@@ -22,7 +22,7 @@ export function createBookRoutes({ pool, requireAdmin }) {
   // Query params (semua opsional):
   //   search  → cari di judul atau penulis
   //   genre   → filter berdasarkan genre
-  //   format  → filter berdasarkan format (Fisik, Buku Elektronik, Buku Audio)
+  //   format  → filter berdasarkan format (Fisik, Buku Elektronik)
   //   page    → halaman (default 1)
   //   limit   → jumlah per halaman (default 10, maks 50)
   //
@@ -42,8 +42,8 @@ export function createBookRoutes({ pool, requireAdmin }) {
       const format = typeof request.query.format === "string" ? request.query.format.trim() : ""
 
       // Bangun WHERE clause secara dinamis
-      const conditions = []
-      const params = []
+      const conditions = ["b.format IN (?, ?, ?)"]
+      const params = ["Fisik", "E-Book", "Buku Elektronik"]
 
       if (search) {
         conditions.push("(b.title LIKE ? OR b.author LIKE ?)")
@@ -113,7 +113,7 @@ export function createBookRoutes({ pool, requireAdmin }) {
   //   author    → penulis (wajib)
   //   genre     → genre (wajib)
   //   rating    → rating 0–5 (wajib)
-  //   format    → "Fisik" / "Buku Elektronik" / "Buku Audio" (wajib)
+  //   format    → "Fisik" / "Buku Elektronik" (wajib)
   //   coverClass → kelas CSS untuk cover (opsional, default "cover-midnight")
   //   stock     → jumlah eksemplar (opsional, default 1)
   // --------------------------------------------------
@@ -133,9 +133,9 @@ export function createBookRoutes({ pool, requireAdmin }) {
         errors.push("Genre wajib diisi.")
       }
 
-      const validFormats = ["Fisik", "E-Book", "Buku Elektronik", "Buku Audio"]
+      const validFormats = ["Fisik", "E-Book", "Buku Elektronik"]
       if (!validFormats.includes(format)) {
-        errors.push("Format harus Fisik, E-Book (atau Buku Elektronik), atau Buku Audio.")
+        errors.push("Format harus Fisik atau E-Book (Buku Elektronik).")
       }
 
       // Normalisasi format "Buku Elektronik" -> "E-Book"
@@ -211,9 +211,9 @@ export function createBookRoutes({ pool, requireAdmin }) {
       if (!genre || typeof genre !== "string" || genre.trim().length === 0) {
         errors.push("Genre wajib diisi.")
       }
-      const validFormats = ["Fisik", "E-Book", "Buku Elektronik", "Buku Audio"]
+      const validFormats = ["Fisik", "E-Book", "Buku Elektronik"]
       if (!validFormats.includes(format)) {
-        errors.push("Format harus Fisik, E-Book (atau Buku Elektronik), atau Buku Audio.")
+        errors.push("Format harus Fisik atau E-Book (Buku Elektronik).")
       }
       const normalizedFormat = format === "Buku Elektronik" ? "E-Book" : format
 

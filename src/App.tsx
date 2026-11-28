@@ -9,7 +9,7 @@ import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
-type IconName = "search" | "bell" | "arrow" | "chevron" | "bookmark" | "headphones" | "book" | "menu" | "close" | "sparkle" | "mail" | "lock" | "user" | "eye" | "phone" | "logout" | "card"
+type IconName = "search" | "bell" | "arrow" | "chevron" | "bookmark" | "book" | "menu" | "close" | "sparkle" | "mail" | "lock" | "user" | "eye" | "phone" | "logout" | "card"
 
 interface IconProps {
   name: IconName
@@ -38,12 +38,6 @@ function Icon({ name, size = 20 }: IconProps) {
     ),
     chevron: <path d="m9 18 6-6-6-6" />,
     bookmark: <path d="M6 3h12v18l-6-4-6 4z" />,
-    headphones: (
-      <>
-        <path d="M4 14v-2a8 8 0 0 1 16 0v2" />
-        <path d="M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z" />
-      </>
-    ),
     book: (
       <>
         <path d="M4 5a3 3 0 0 1 3-3h13v17H7a3 3 0 0 0-3 3z" />
@@ -133,15 +127,6 @@ const covers = [
     rating: "4.7",
     type: "E-Book",
     action: "Baca E-Book",
-  },
-  {
-    title: "Laut\nKetenangan",
-    author: "Emily St. John Mandel",
-    className: "cover-sea",
-    genre: "Fiksi Ilmiah",
-    rating: "4.9",
-    type: "Buku Audio",
-    action: "Dengarkan",
   },
   {
     title: "Merajut\nRumput Manis",
@@ -431,12 +416,12 @@ const footerInfoContent: Record<FooterInfo, { title: string; description: string
   privacy: {
     title: "Privasi",
     description:
-      "Informasi kebijakan privasi resmi belum tersedia di aplikasi ini.",
+      "SmartLib UNS menggunakan nama, alamat email, nomor telepon, dan kata sandi untuk membuat serta mengelola akun. Kata sandi disimpan dalam bentuk hash. Data akun, rak buku, dan riwayat pinjaman disimpan di server untuk menjalankan layanan; admin perpustakaan dapat mengakses data yang diperlukan untuk mengelola anggota, pinjaman, dan denda. Browser menyimpan token masuk dan daftar E-Book yang pernah dibaca, sedangkan buku yang disimpan ke rak akun tersimpan di server. Keluar dari akun menghapus token sesi; hapus data situs di browser untuk menghapus daftar bacaan lokal. Hindari menyimpan sesi di perangkat bersama.",
   },
   terms: {
     title: "Ketentuan",
     description:
-      "Informasi ketentuan penggunaan resmi belum tersedia di aplikasi ini.",
+      "Gunakan akun milik sendiri dan berikan data pendaftaran yang benar. Katalog menampilkan buku fisik dan E-Book; buku fisik dipinjam dan dikembalikan sesuai status serta tanggal jatuh tempo yang tercatat, dan keterlambatan dapat menimbulkan denda sesuai aturan perpustakaan. E-Book hanya dapat dibaca setelah masuk dan bila berkasnya tersedia. Fitur rak digunakan untuk menyimpan buku agar mudah ditemukan kembali. Dengan menggunakan aplikasi, kamu setuju untuk memakai layanan secara wajar dan mengikuti instruksi perpustakaan; ketersediaan buku dan fitur dapat berubah.",
   },
 }
 
@@ -512,7 +497,7 @@ function AuthView({
             <BookCover book={covers[2]} />
           </div>
           <div>
-            <BookCover book={covers[4]} />
+            <BookCover book={covers[3]} />
           </div>
         </div>
         <p className="auth-quote">

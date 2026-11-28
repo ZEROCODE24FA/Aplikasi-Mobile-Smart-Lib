@@ -44,7 +44,6 @@ INSERT INTO books (title, author, genre, rating, format, cover_class, synopsis)
 VALUES
   ('Perpustakaan\nTengah\nMalam', 'Matt Haig', 'Fiksi', 4.8, 'Fisik', 'cover-midnight', 'Nora Seed berada di antara hidup dan mati, lalu menemukan perpustakaan yang memberinya kesempatan mencoba berbagai kemungkinan hidup.'),
   ('Tindakan\nKreatif', 'Rick Rubin', 'Pengembangan Diri', 4.7, 'E-Book', 'cover-creative', 'Rick Rubin membagikan pandangannya tentang proses kreatif, kepekaan, dan cara membuka ruang bagi gagasan untuk tumbuh.'),
-  ('Laut\nKetenangan', 'Emily St. John Mandel', 'Fiksi Ilmiah', 4.9, 'Buku Audio', 'cover-sea', 'Kisah lintas waktu yang menghubungkan seorang penulis, penyelidikan aneh, dan perubahan besar dalam kehidupan manusia.'),
   ('Merajut\nRumput Manis', 'Robin Wall Kimmerer', 'Sejarah', 4.6, 'Fisik', 'cover-grass', 'Robin Wall Kimmerer merangkai pengetahuan botani dan kebijaksanaan masyarakat adat untuk mengajak pembaca membangun hubungan yang lebih baik dengan alam.'),
   ('Separuh yang\nHilang', 'Brit Bennett', 'Biografi', 4.8, 'E-Book', 'cover-vanish', 'Sepasang saudari kembar memilih jalan hidup yang berbeda; kisah mereka menelusuri keluarga, identitas, dan rahasia yang bertahan lintas generasi.'),
   ('Esok,\ndan Esok,\ndan Esok', 'Gabrielle Zevin', 'Novel Grafis', 4.9, 'Fisik', 'cover-tomorrow', 'Dua sahabat lama membangun karier dalam dunia gim, sambil menghadapi perubahan persahabatan, kehilangan, dan proses berkarya bersama.')

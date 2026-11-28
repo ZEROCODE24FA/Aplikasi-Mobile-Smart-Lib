@@ -139,7 +139,6 @@ h2 em { color: var(--orange); font-weight: inherit; }
 .book-cover.small .cover-author { font-size: 6px; }
 .cover-midnight { background: radial-gradient(circle at 55% 45%,#705682 0 18%,transparent 19%),linear-gradient(145deg,#2e345d,#11152e 65%); }
 .cover-creative { color: #121212; background: linear-gradient(120deg,transparent 42%,rgba(0,0,0,.08) 43% 44%,transparent 45%),#fff; }
-.cover-sea { background: radial-gradient(circle at 68% 35%,#f7a928 0 5%,transparent 6%),linear-gradient(155deg,#e9a93c 0 36%,#d2594b 37% 60%,#27234c 61%); }
 .cover-grass { background: repeating-linear-gradient(70deg,transparent 0 12px,rgba(255,255,255,.04) 13px 14px),linear-gradient(145deg,#3d765f,#153e38); }
 .cover-vanish { color: #231b35; background: linear-gradient(60deg,transparent 47%,#5e3478 48% 51%,transparent 52%),linear-gradient(140deg,#ec8579 0 50%,#f4b291 51%); }
 .cover-tomorrow { color: #f9f3e5; background: radial-gradient(circle at 50% 72%,#e95542 0 17%,transparent 18%),linear-gradient(#85b9c4 0 45%,#efc6aa 46%); }

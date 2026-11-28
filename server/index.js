@@ -66,7 +66,7 @@ app.get("/api/health", async (_request, response, next) => {
 app.get("/api/books", async (_request, response, next) => {
   try {
     const [rows] = await pool.query(
-      "SELECT id, title, author, genre, rating, format, cover_class, synopsis, (pdf_data IS NOT NULL AND OCTET_LENGTH(pdf_data) > 0) AS has_pdf FROM books ORDER BY id",
+      "SELECT id, title, author, genre, rating, format, cover_class, synopsis, (pdf_data IS NOT NULL AND OCTET_LENGTH(pdf_data) > 0) AS has_pdf FROM books WHERE format IN ('Fisik', 'E-Book', 'Buku Elektronik') ORDER BY id",
     )
 
     const books = rows.map((book) => ({
@@ -82,9 +82,7 @@ app.get("/api/books", async (_request, response, next) => {
       action:
         book.format === "Fisik"
           ? "Lihat detail"
-          : book.format === "Buku Audio"
-            ? "Dengarkan"
-            : "Baca E-Book",
+          : "Baca E-Book",
     }))
 
     response.json({ books })
