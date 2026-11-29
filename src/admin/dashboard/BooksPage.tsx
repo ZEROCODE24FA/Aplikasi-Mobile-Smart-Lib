@@ -36,7 +36,7 @@ const INTELLIGENCE_BOOK_FORM = {
   format: "Buku Elektronik",
   coverClass: COVERS[0].value,
   synopsis:
-    "Buku ini membahas landasan dan peran intelijen negara Indonesia, termasuk intelijen dalam negeri dan luar negeri, ekosistem kerja, serta prinsip kecepatan dan ketepatan. Dengan Pancasila sebagai kerangka nilai, pembahasan mengajak pembaca memahami intelijen sebagai upaya strategis menjaga keamanan negara secara bertanggung jawab dan berkeadaban.",
+    "Buku ini mengulas dasar pemikiran intelijen negara Indonesia dan perannya menghadapi ancaman yang terus berubah, baik fisik maupun nonfisik. Melalui pembahasan hakikat intelijen, kerja intelijen dalam dan luar negeri, ekosistem, serta pilar-pilar filsafatnya, penulis menekankan pentingnya kecepatan dan ketepatan dalam mendeteksi ancaman dengan Pancasila sebagai landasan nilai.",
 };
 
 export default function BooksPage() {
@@ -555,6 +555,9 @@ function LocalPdfPicker({ bookTitle }: { bookTitle: string }) {
               Pratinjau PDF
             </a>
           )}
+          <small>
+            Hanya pratinjau lokal; berkas belum tersimpan untuk anggota.
+          </small>
         </div>
       )}
       {error && <span className="dash-field__err">{error}</span>}

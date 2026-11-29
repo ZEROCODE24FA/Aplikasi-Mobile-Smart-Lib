@@ -472,6 +472,13 @@
   font-weight: 600;
 }
 
+.dash-pdf-picker__file small {
+  flex-basis: 100%;
+  color: var(--adm-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
 .dash-pdf-picker .dash-field__err {
   margin: 0;
 }
