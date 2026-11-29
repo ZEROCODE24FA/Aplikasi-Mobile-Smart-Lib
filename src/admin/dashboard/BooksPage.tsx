@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   Book,
   COVERS,
@@ -25,6 +25,18 @@ const EMPTY_FORM = {
   rating: "4.5",
   format: FORMATS[0] as string,
   coverClass: COVERS[0].value,
+  synopsis: "",
+};
+
+const INTELLIGENCE_BOOK_FORM = {
+  title: "Filsafat Intelijen Negara Republik Indonesia",
+  author: "A.M. Hendropriyono",
+  genre: "Non-Fiksi",
+  rating: "0",
+  format: "Buku Elektronik",
+  coverClass: COVERS[0].value,
+  synopsis:
+    "Buku ini membahas landasan dan peran intelijen negara Indonesia, termasuk intelijen dalam negeri dan luar negeri, ekosistem kerja, serta prinsip kecepatan dan ketepatan. Dengan Pancasila sebagai kerangka nilai, pembahasan mengajak pembaca memahami intelijen sebagai upaya strategis menjaga keamanan negara secara bertanggung jawab dan berkeadaban.",
 };
 
 export default function BooksPage() {
@@ -33,6 +45,7 @@ export default function BooksPage() {
   const [query, setQuery] = useState("");
   const [genre, setGenre] = useState("");
   const [adding, setAdding] = useState(false);
+  const [prefillIntelligenceBook, setPrefillIntelligenceBook] = useState(false);
   const [toDelete, setToDelete] = useState<Book | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
@@ -72,6 +85,12 @@ export default function BooksPage() {
     return loans.filter((l) => l.bookTitle === t).length;
   }
 
+  const hasIntelligenceBook = (books ?? []).some(
+    (book) =>
+      cleanTitle(book.title).toLocaleLowerCase("id") ===
+      INTELLIGENCE_BOOK_FORM.title.toLocaleLowerCase("id"),
+  );
+
   async function handleCreate(input: NewBook) {
     const created = await createBook(input);
     setBooks((prev) => [...(prev ?? []), created]);
@@ -110,7 +129,25 @@ export default function BooksPage() {
   return (
     <>
       <PageHead eyebrow="Katalog" title="Kelola" accent="buku.">
-        <button className="dash-btn dash-btn--primary" onClick={() => setAdding(true)}>
+        {books && !hasIntelligenceBook && (
+          <button
+            className="dash-btn"
+            onClick={() => {
+              setPrefillIntelligenceBook(true);
+              setAdding(true);
+            }}
+            data-prefill-intelligence-book
+          >
+            Tambah Filsafat Intelijen
+          </button>
+        )}
+        <button
+          className="dash-btn dash-btn--primary"
+          onClick={() => {
+            setPrefillIntelligenceBook(false);
+            setAdding(true);
+          }}
+        >
           <Icon name="plus" /> Tambah buku
         </button>
       </PageHead>
@@ -207,17 +244,22 @@ export default function BooksPage() {
                         )}
                       </td>
                       <td className="act">
-                        <button
-                          className="dash-iconbtn dash-iconbtn--danger"
-                          onClick={() => {
-                            setDeleteError("");
-                            setToDelete(b);
-                          }}
-                          aria-label={`Hapus ${cleanTitle(b.title)}`}
-                          title="Hapus buku"
-                        >
-                          <Icon name="trash" />
-                        </button>
+                        <div className="dash-book-actions">
+                          {b.format === "Buku Elektronik" && (
+                            <LocalPdfPicker bookTitle={cleanTitle(b.title)} />
+                          )}
+                          <button
+                            className="dash-iconbtn dash-iconbtn--danger"
+                            onClick={() => {
+                              setDeleteError("");
+                              setToDelete(b);
+                            }}
+                            aria-label={`Hapus ${cleanTitle(b.title)}`}
+                            title="Hapus buku"
+                          >
+                            <Icon name="trash" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -228,7 +270,15 @@ export default function BooksPage() {
         )}
       </section>
 
-      {adding && <AddBookModal onClose={() => setAdding(false)} onSave={handleCreate} />}
+      {adding && (
+        <AddBookModal
+          onClose={() => setAdding(false)}
+          onSave={handleCreate}
+          initialForm={
+            prefillIntelligenceBook ? INTELLIGENCE_BOOK_FORM : EMPTY_FORM
+          }
+        />
+      )}
 
       {toDelete && (
         <Modal
@@ -282,11 +332,13 @@ export default function BooksPage() {
 function AddBookModal({
   onClose,
   onSave,
+  initialForm,
 }: {
   onClose: () => void;
   onSave: (input: NewBook) => Promise<void>;
+  initialForm: typeof EMPTY_FORM;
 }) {
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState(initialForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
@@ -323,6 +375,7 @@ function AddBookModal({
         rating: Math.round(Number(form.rating) * 10) / 10,
         format: form.format as NewBook["format"],
         coverClass: form.coverClass,
+        synopsis: form.synopsis.trim(),
       });
     } catch {
       setErrors({ form: "Gagal menyimpan buku. Coba lagi." });
@@ -398,6 +451,28 @@ function AddBookModal({
           </div>
         </Field>
 
+        {form.format === "Buku Elektronik" && (
+          <div className="dash-field">
+            <span className="adm-label">PDF E-Book</span>
+            <LocalPdfPicker bookTitle={form.title.trim() || "E-Book"} />
+            <p className="dash-field__hint">
+              File yang dipilih hanya untuk pratinjau di browser ini. File
+              belum tersimpan untuk anggota sampai layanan upload server
+              tersedia.
+            </p>
+          </div>
+        )}
+
+        <Field label="Sinopsis">
+          <textarea
+            value={form.synopsis}
+            onChange={(event) => set("synopsis")(event.target.value)}
+            maxLength={3000}
+            rows={5}
+            placeholder="Tulis ringkasan singkat isi buku."
+          />
+        </Field>
+
         <Field label="Warna sampul">
           <div className="dash-covers" role="radiogroup" aria-label="Warna sampul">
             {COVERS.map((c) => (
@@ -417,6 +492,73 @@ function AddBookModal({
         </Field>
       </form>
     </Modal>
+  );
+}
+
+function LocalPdfPicker({ bookTitle }: { bookTitle: string }) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!file) {
+      setPreviewUrl("");
+      return;
+    }
+
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const selected = event.target.files?.[0] ?? null;
+    event.target.value = "";
+    setError("");
+
+    if (!selected) return;
+    if (
+      selected.type !== "application/pdf" &&
+      !selected.name.toLowerCase().endsWith(".pdf")
+    ) {
+      setFile(null);
+      setError("Pilih berkas dengan format PDF.");
+      return;
+    }
+
+    setFile(selected);
+  }
+
+  return (
+    <div className="dash-pdf-picker">
+      <input
+        ref={inputRef}
+        className="sr-only"
+        type="file"
+        accept="application/pdf,.pdf"
+        onChange={handleFileChange}
+        aria-label={`Pilih PDF untuk ${bookTitle}`}
+      />
+      <button
+        type="button"
+        className="dash-btn dash-btn--upload"
+        onClick={() => inputRef.current?.click()}
+      >
+        {file ? "Ganti PDF" : "Tambah PDF"}
+      </button>
+      {file && (
+        <div className="dash-pdf-picker__file" role="status">
+          <span title={file.name}>{file.name}</span>
+          {previewUrl && (
+            <a href={previewUrl} target="_blank" rel="noreferrer">
+              Pratinjau PDF
+            </a>
+          )}
+        </div>
+      )}
+      {error && <span className="dash-field__err">{error}</span>}
+    </div>
   );
 }
 
