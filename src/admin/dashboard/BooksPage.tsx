@@ -23,6 +23,7 @@ const EMPTY_FORM = {
   author: "",
   genre: GENRES[0],
   rating: "4.5",
+  stock: "1",
   format: FORMATS[0] as string,
   coverClass: COVERS[0].value,
   synopsis: "",
@@ -33,6 +34,7 @@ const INTELLIGENCE_BOOK_FORM = {
   author: "A.M. Hendropriyono",
   genre: "Non-Fiksi",
   rating: "0",
+  stock: "0",
   format: "Buku Elektronik",
   coverClass: COVERS[0].value,
   synopsis:
@@ -204,7 +206,9 @@ export default function BooksPage() {
                   <th>Genre</th>
                   <th>Format</th>
                   <th className="num">Rating</th>
-                  <th>Dipinjam</th>
+                  <th className="num">Stok</th>
+                  <th className="num">Dipinjam</th>
+                  <th className="num">Tersedia</th>
                   <th className="act">
                     <span className="sr-only">Aksi</span>
                   </th>
@@ -213,6 +217,12 @@ export default function BooksPage() {
               <tbody>
                 {shown.map((b) => {
                   const n = borrowedCount(b);
+                  const activeLoans = b.activeLoans ?? n;
+                  const available =
+                    b.available ??
+                    (b.stock === undefined
+                      ? undefined
+                      : Math.max(b.stock - activeLoans, 0));
                   return (
                     <tr key={b.id}>
                       <td>
@@ -236,12 +246,14 @@ export default function BooksPage() {
                         <span className="dash-chip">{b.format}</span>
                       </td>
                       <td className="num">{b.rating.toFixed(1)}</td>
-                      <td>
-                        {n > 0 ? (
-                          <span className="dash-badge dash-badge--info">{n} peminjam</span>
-                        ) : (
-                          <span className="dash-muted">Tersedia</span>
-                        )}
+                      <td className="num">
+                        {b.format === "Fisik" ? b.stock ?? "—" : "—"}
+                      </td>
+                      <td className="num">
+                        {b.format === "Fisik" ? activeLoans : "—"}
+                      </td>
+                      <td className="num">
+                        {b.format === "Fisik" ? available ?? "—" : "—"}
                       </td>
                       <td className="act">
                         <div className="dash-book-actions">
@@ -356,6 +368,13 @@ function AddBookModal({
     if (!form.genre.trim()) e.genre = "Genre wajib diisi.";
     const r = Number(form.rating);
     if (form.rating === "" || Number.isNaN(r) || r < 0 || r > 5) e.rating = "Rating antara 0 dan 5.";
+    const stock = Number(form.stock);
+    if (
+      form.format === "Fisik" &&
+      (form.stock === "" || !Number.isInteger(stock) || stock < 0)
+    ) {
+      e.stock = "Stok harus berupa bilangan bulat minimal 0.";
+    }
     return e;
   }
 
@@ -374,6 +393,7 @@ function AddBookModal({
         genre: form.genre.trim(),
         rating: Math.round(Number(form.rating) * 10) / 10,
         format: form.format as NewBook["format"],
+        stock: form.format === "Fisik" ? Number(form.stock) : 0,
         coverClass: form.coverClass,
         synopsis: form.synopsis.trim(),
       });
@@ -450,6 +470,23 @@ function AddBookModal({
             ))}
           </div>
         </Field>
+
+        {form.format === "Fisik" && (
+          <Field label="Stok buku fisik" error={errors.stock}>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={form.stock}
+              onChange={(e) => set("stock")(e.target.value)}
+              aria-describedby="physical-stock-hint"
+            />
+            <p id="physical-stock-hint" className="dash-field__hint">
+              Masukkan jumlah eksemplar yang dimiliki. Buku yang sedang
+              dipinjam akan mengurangi jumlah yang tersedia.
+            </p>
+          </Field>
+        )}
 
         {form.format === "Buku Elektronik" && (
           <div className="dash-field">

@@ -156,6 +156,12 @@ h2 em { color: var(--orange); font-weight: inherit; }
 .matrix-search input { flex: 1; min-width: 0; border: 0; outline: 0; color: var(--ink); font: 500 clamp(18px,2vw,23px) 'Playfair Display'; }
 .matrix-search input::placeholder { color: #999a97; }
 .matrix-search button { height: 48px; padding: 0 19px; display: flex; align-items: center; gap: 25px; color: white; border: 0; background: #1d8fe1; font-size: 11px; }
+.search-history { padding: 12px 22px; display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; border-top: 1px solid var(--line); }
+.search-history-label { color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .7px; text-transform: uppercase; }
+.search-history-list { min-width: 0; display: flex; flex: 1; gap: 7px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+.search-history-item { min-height: 28px; padding: 0 9px; display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; color: var(--ink-soft); border: 1px solid #dfe5eb; border-radius: 16px; background: #f8fafc; font-size: 10px; white-space: nowrap; }
+.search-history-item:hover { border-color: #9dc9e7; background: #eef7fd; }
+.search-history-clear { flex: 0 0 auto; padding: 5px 0; color: #777976; border: 0; background: transparent; font-size: 9px; text-decoration: underline; }
 .filter-row { min-height: 74px; padding: 16px 22px; display: flex; justify-content: space-between; align-items: center; gap: 22px; border-top: 1px solid var(--line); }
 .genre-pills { display: flex; flex-wrap: wrap; gap: 7px; }
 .genre-pills button { padding: 8px 13px; color: #656865; border: 1px solid #ddd9d2; background: transparent; border-radius: 20px; font-size: 10px; transition: .2s; }
@@ -207,6 +213,12 @@ h2 em { color: var(--orange); font-weight: inherit; }
 .book-action { margin-top: 18px; padding-top: 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
 .book-action > span { display: flex; align-items: center; gap: 6px; color: #777976; font-size: 8px; }
 .book-action > span i, .footer-col .open i { width: 5px; height: 5px; border-radius: 50%; background: var(--green); }
+.book-action > .book-stock-status { color: #176b43; font-weight: 700; }
+.book-action > .book-stock-status.is-empty { color: #b42318; }
+.book-action > .book-stock-status.is-empty i { background: #b42318; }
+.book-action > .book-stock-status.is-unknown { color: #8a5a08; }
+.book-action > .book-stock-status.is-unknown i { background: #b7791f; }
+.stock-preview-note { margin: 8px 0 16px; color: var(--muted); font-size: 10px; line-height: 1.5; }
 .book-action button { display: flex; align-items: center; gap: 6px; color: var(--ink); border: 0; background: transparent; font-size: 9px; font-weight: 700; text-transform: uppercase; }
 .empty-state { margin-top: 50px; padding: 70px 20px; text-align: center; border: 1px solid var(--line); }
 .empty-state h3 { margin: 14px 0 6px; font: 500 28px 'Playfair Display'; }
@@ -450,6 +462,19 @@ footer { padding: 80px 6.5% 22px; color: #dbeafe; background: #0f4c81; }
 .pickup-card-head h3 { margin: 5px 0 0; font: 500 20px 'Playfair Display'; }
 .pickup-card-head .pickup-open { padding: 7px 9px; color: #176b43; background: #daf4e7; border-radius: 999px; white-space: nowrap; }
 .pickup-address { margin: 0; padding: 0 16px 14px; font-size: 11px !important; line-height: 1.5 !important; }
+.pickup-stock-status { padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); background: white; }
+.pickup-stock-status span { color: var(--muted); font-size: 9px; }
+.pickup-stock-status strong { color: #176b43; font-size: 11px; }
+.pickup-card-unavailable { padding: 18px; border-color: #efc7c4; background: #fff8f7; }
+.pickup-card-unavailable .book-stock-status { display: inline-flex; align-items: center; gap: 6px; color: #b42318; font-size: 10px; font-weight: 700; }
+.pickup-card-unavailable .book-stock-status i { width: 6px; height: 6px; border-radius: 50%; background: #b42318; }
+.pickup-card-unavailable h3 { margin: 12px 0 6px; font: 500 20px 'Playfair Display'; }
+.pickup-card-unavailable p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.pickup-card-stock-unknown { margin-top: 18px; padding: 18px; border-color: #ead9b5; background: #fffcf5; }
+.pickup-card-stock-unknown .book-stock-status { display: inline-flex; align-items: center; gap: 6px; color: #8a5a08; font-size: 10px; font-weight: 700; }
+.pickup-card-stock-unknown .book-stock-status i { width: 6px; height: 6px; border-radius: 50%; background: #b7791f; }
+.pickup-card-stock-unknown h3 { margin: 12px 0 6px; font: 500 20px 'Playfair Display'; }
+.pickup-card-stock-unknown p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
 .pickup-schedule { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: white; }
 .pickup-schedule > div { padding: 13px 16px; }
 .pickup-schedule > div + div { border-left: 1px solid var(--line); }
@@ -583,6 +608,9 @@ footer { padding: 80px 6.5% 22px; color: #dbeafe; background: #0f4c81; }
   .matrix-search button { width: 44px; padding: 0; justify-content: center; }
   .matrix-search button:not(svg) { font-size: 0; }
   .matrix-search button svg { width: 17px; }
+  .search-history { padding: 12px; flex-wrap: wrap; gap: 8px; }
+  .search-history-label { width: 100%; }
+  .search-history-list { flex: 1 1 calc(100% - 85px); }
   .format-switch { justify-content: flex-start; flex-wrap: wrap; }
   .book-grid { gap: 45px 12px; }
   .book-card, .book-card-1, .book-card-5 { grid-column: span 12; }

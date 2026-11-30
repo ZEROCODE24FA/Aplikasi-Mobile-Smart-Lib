@@ -177,6 +177,75 @@ type CatalogBook = {
   action: string
   synopsis: string
   hasPdf: boolean
+  stock?: number
+  activeLoans?: number
+  available?: number
+}
+
+type ApiCatalogBook = Omit<CatalogBook, "stock" | "activeLoans" | "available"> & {
+  stock?: number | string | null
+  activeLoans?: number | string | null
+  available?: number | string | null
+}
+
+function toStockCount(value: number | string | null | undefined) {
+  if (
+    value === null ||
+    value === undefined ||
+    (typeof value === "string" && value.trim() === "")
+  ) {
+    return undefined
+  }
+
+  const count = Number(value)
+  return Number.isInteger(count) && count >= 0 ? count : undefined
+}
+
+function mapCatalogBook(
+  book: ApiCatalogBook,
+  outOfStockPreviewId: number | null,
+): CatalogBook {
+  const stock = toStockCount(book.stock)
+  const activeLoans = toStockCount(book.activeLoans)
+  const available = toStockCount(book.available)
+  const calculatedAvailable =
+    available ??
+    (stock !== undefined && activeLoans !== undefined
+      ? Math.max(stock - activeLoans, 0)
+      : stock === 0
+        ? 0
+        : undefined)
+
+  if (
+    stock !== undefined ||
+    activeLoans !== undefined ||
+    available !== undefined
+  ) {
+    return {
+      ...book,
+      stock,
+      activeLoans,
+      available: calculatedAvailable,
+    }
+  }
+
+  if (book.type !== "Fisik") {
+    return {
+      ...book,
+      stock,
+      activeLoans,
+      available: calculatedAvailable,
+    }
+  }
+
+  // Temporary UI preview until the catalog API provides inventory counts.
+  const previewStock = 3
+  return {
+    ...book,
+    stock: previewStock,
+    activeLoans: undefined,
+    available: book.id === outOfStockPreviewId ? 0 : previewStock,
+  }
 }
 
 type MemberProfile = {
@@ -1086,6 +1155,23 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState(1)
   const [digital, setDigital] = useState(false)
   const [query, setQuery] = useState("")
+  const [searchHistory, setSearchHistory] = useState<string[]>(() => {
+    const stored = localStorage.getItem("smartlib-search-history")
+    if (!stored) return []
+
+    try {
+      const parsed: unknown = JSON.parse(stored)
+      return Array.isArray(parsed)
+        ? parsed.filter(
+            (term): term is string =>
+              typeof term === "string" && term.trim().length > 0,
+          ).slice(0, 5)
+        : []
+    } catch (error) {
+      console.error("Riwayat pencarian tersimpan tidak dapat dibaca.", error)
+      return []
+    }
+  })
   const [saved, setSaved] = useState<number[]>([])
   const [pendingSaveId, setPendingSaveId] = useState<number | null>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -1112,6 +1198,7 @@ export default function App() {
   const [books, setBooks] = useState<CatalogBook[]>([])
   const [booksLoading, setBooksLoading] = useState(true)
   const [booksError, setBooksError] = useState("")
+  const [stockPreview, setStockPreview] = useState(false)
   const [selectedBook, setSelectedBook] = useState<CatalogBook | null>(null)
   const [coverPreview, setCoverPreview] = useState<CatalogBook | null>(null)
   const [pdfUrl, setPdfUrl] = useState("")
@@ -1266,7 +1353,25 @@ export default function App() {
           throw new Error(result.message || "Katalog tidak dapat dimuat.")
         }
 
-        if (active) setBooks(result.books)
+        if (active) {
+          const apiBooks = result.books as ApiCatalogBook[]
+          const outOfStockPreviewId =
+            apiBooks.find((book) => book.type === "Fisik")?.id ?? null
+          setStockPreview(
+            apiBooks.some(
+              (book) =>
+                book.type === "Fisik" &&
+                toStockCount(book.available) === undefined &&
+                toStockCount(book.stock) === undefined &&
+                toStockCount(book.activeLoans) === undefined,
+            ),
+          )
+          setBooks(
+            apiBooks.map((book) =>
+              mapCatalogBook(book, outOfStockPreviewId),
+            ),
+          )
+        }
       } catch (requestError) {
         if (active) {
           setBooksError(
@@ -1363,6 +1468,8 @@ export default function App() {
         if (responses.some((response) => response.status === 401)) {
           localStorage.removeItem("smartlib-token")
           sessionStorage.removeItem("smartlib-token")
+          clearSearchHistory()
+          setQuery("")
           setAuthToken("")
           throw new Error("Sesi login berakhir. Silakan masuk kembali.")
         }
@@ -1435,6 +1542,44 @@ export default function App() {
   const savedBooks = books.filter((book) => saved.includes(book.id))
 
   function showSearchResults() {
+    const term = query.trim().replace(/\s+/g, " ")
+    if (term) {
+      const nextHistory = [
+        term,
+        ...searchHistory.filter(
+          (previousTerm) => previousTerm.toLowerCase() !== term.toLowerCase(),
+        ),
+      ].slice(0, 5)
+      setSearchHistory(nextHistory)
+      try {
+        localStorage.setItem(
+          "smartlib-search-history",
+          JSON.stringify(nextHistory),
+        )
+      } catch (error) {
+        console.error("Riwayat pencarian tidak dapat disimpan.", error)
+        showToast("Riwayat pencarian hanya tersimpan selama halaman ini terbuka.")
+      }
+    }
+
+    document
+      .querySelector("#book-grid")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }
+
+  function clearSearchHistory() {
+    setSearchHistory([])
+    try {
+      localStorage.removeItem("smartlib-search-history")
+    } catch (error) {
+      console.error("Riwayat pencarian tidak dapat dihapus.", error)
+      showToast("Riwayat pencarian tidak dapat dihapus dari penyimpanan browser.")
+    }
+  }
+
+  function searchFromHistory(term: string) {
+    setQuery(term)
+    setCurrentPage(1)
     document
       .querySelector("#book-grid")
       ?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -1473,6 +1618,8 @@ export default function App() {
         if (response.status === 401) {
           localStorage.removeItem("smartlib-token")
           sessionStorage.removeItem("smartlib-token")
+          clearSearchHistory()
+          setQuery("")
           setAuthToken("")
         }
         throw new Error(result.message || "Rak buku tidak dapat diperbarui.")
@@ -1739,7 +1886,29 @@ export default function App() {
                   </p>
                 )
               ) : selectedBook.type === "Fisik" ? (
-                pickupBookedId === selectedBook.id ? (
+                selectedBook.available === 0 ? (
+                  <div className="pickup-card pickup-card-unavailable" role="status">
+                    <span className="book-stock-status is-empty">
+                      <i /> Stok habis
+                    </span>
+                    <h3>Buku sedang tidak tersedia untuk dipinjam</h3>
+                    <p>
+                      Semua eksemplar sedang dipinjam atau belum tersedia. Coba
+                      kembali setelah stok diperbarui oleh perpustakaan.
+                    </p>
+                  </div>
+                ) : selectedBook.available === undefined ? (
+                  <div className="pickup-card pickup-card-stock-unknown" role="status">
+                    <span className="book-stock-status is-unknown">
+                      <i /> Ketersediaan belum diketahui
+                    </span>
+                    <h3>Data stok belum tersedia</h3>
+                    <p>
+                      Permintaan peminjaman belum bisa dibuat sampai jumlah
+                      eksemplar yang tersedia tersambung dari data perpustakaan.
+                    </p>
+                  </div>
+                ) : pickupBookedId === selectedBook.id ? (
                   <div className="pickup-confirmation" role="status">
                     <div className="pickup-confirmation-icon">✓</div>
                     <div>
@@ -1770,6 +1939,15 @@ export default function App() {
                     <p className="pickup-address">
                       Gedung Perpustakaan UNS, Jl. Ir. Sutami No.36A, Surakarta
                     </p>
+                    <div className="pickup-stock-status" role="status">
+                      <span>Ketersediaan sekarang</span>
+                      <strong>
+                        {selectedBook.available} tersedia
+                        {selectedBook.stock !== undefined
+                          ? ` dari ${selectedBook.stock} eksemplar`
+                          : ""}
+                      </strong>
+                    </div>
                     <div className="pickup-schedule">
                       <div>
                         <span>Hari & jam layanan</span>
@@ -1792,7 +1970,6 @@ export default function App() {
                         type="button"
                         className="book-dialog-action"
                         onClick={() => {
-                          markBookAsRead(selectedBook.id)
                           setPickupBookedId(selectedBook.id)
                         }}
                       >
@@ -2097,6 +2274,8 @@ export default function App() {
                 onClick={() => {
                   localStorage.removeItem("smartlib-token")
                   sessionStorage.removeItem("smartlib-token")
+                  clearSearchHistory()
+                  setQuery("")
                   setAuthToken("")
                   setPendingSaveId(null)
                   setProfileOpen(false)
@@ -2162,6 +2341,8 @@ export default function App() {
           onSignOut={() => {
             localStorage.removeItem("smartlib-token")
             sessionStorage.removeItem("smartlib-token")
+            clearSearchHistory()
+            setQuery("")
             setAuthToken("")
             setPendingSaveId(null)
             setView("home")
@@ -2302,6 +2483,31 @@ export default function App() {
                     Cari <Icon name="arrow" size={17} />
                   </button>
                 </div>
+                {searchHistory.length > 0 && (
+                  <div className="search-history" aria-label="Riwayat pencarian">
+                    <span className="search-history-label">Pencarian terakhir</span>
+                    <div className="search-history-list">
+                      {searchHistory.map((term) => (
+                        <button
+                          key={term}
+                          type="button"
+                          className="search-history-item"
+                          onClick={() => searchFromHistory(term)}
+                        >
+                          <Icon name="search" size={13} />
+                          {term}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="search-history-clear"
+                      onClick={clearSearchHistory}
+                    >
+                      Hapus riwayat
+                    </button>
+                  </div>
+                )}
                 <div className="filter-row">
                   <div className="format-switch">
                     <span className={!digital ? "active" : ""}>
@@ -2379,6 +2585,12 @@ export default function App() {
                     <div className="catalog-summary">
                       Menampilkan {Math.min((currentPage - 1) * pageSize + 1, filtered.length)}–{Math.min(currentPage * pageSize, filtered.length)} dari {filtered.length} buku
                     </div>
+                    {stockPreview && (
+                      <p className="stock-preview-note">
+                        Stok yang tampil adalah pratinjau sementara dan akan
+                        mengikuti data backend setelah tersedia.
+                      </p>
+                    )}
                     <div className="book-grid">
                   {visibleBooks.map((book, index) => (
                     <article
@@ -2429,12 +2641,28 @@ export default function App() {
                         <h3>{book.title.replace(/\n/g, " ")}</h3>
                         <p>{book.author}</p>
                         <div className="book-action">
-                          <span>
-                            <i />{" "}
-                            {book.type === "Fisik"
-                              ? "Tersedia di UPT Perpustakaan UNS"
-                              : `${book.type} instan`}
-                          </span>
+                          {book.type === "Fisik" ? (
+                            <span
+                              className={`book-stock-status ${
+                                book.available === 0
+                                  ? "is-empty"
+                                  : book.available === undefined
+                                    ? "is-unknown"
+                                    : ""
+                              }`}
+                            >
+                              <i />
+                              {book.available === 0
+                                ? "Stok habis"
+                                : book.available === undefined
+                                  ? "Stok belum tersambung"
+                                  : `${book.available} tersedia`}
+                            </span>
+                          ) : (
+                            <span>
+                              <i /> {book.type} instan
+                            </span>
+                          )}
                           <button
                             onClick={(event) => {
                               event.stopPropagation()
