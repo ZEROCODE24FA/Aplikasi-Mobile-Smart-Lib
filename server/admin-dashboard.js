@@ -71,6 +71,7 @@ export function createDashboardRoutes({ pool, requireAdmin }) {
            FROM loans l
            JOIN users u ON u.id = l.user_id
            JOIN books b ON b.id = l.book_id
+           WHERE l.status IN ('dipinjam', 'dikembalikan')
            ORDER BY l.id DESC
            LIMIT 5`,
         ),

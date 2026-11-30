@@ -1,8 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { Loan, daysLate, daysUntil, formatDate, listLoans, loanStatus } from "../data";
+import {
+  Loan,
+  PickupRequest,
+  confirmPickup,
+  daysLate,
+  daysUntil,
+  formatDate,
+  listLoans,
+  listPickupRequests,
+  loanStatus,
+} from "../data";
 import { Empty, Icon, PageHead } from "./ui";
 
-type Filter = "all" | "late" | "soon";
+type Filter = "all" | "late" | "soon" | "pickup";
 
 export function StatusBadge({ loan }: { loan: Loan }) {
   const status = loanStatus(loan.dueAt);
@@ -23,10 +33,39 @@ export default function LoansPage({
   const [loans, setLoans] = useState<Loan[] | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>(initialFilter);
+  const [pickups, setPickups] = useState<PickupRequest[] | null>(null);
+  const [pickupError, setPickupError] = useState("");
+  const [confirmingId, setConfirmingId] = useState<number | null>(null);
+
+  function reloadPickups() {
+    listPickupRequests()
+      .then((rows) => {
+        setPickups(rows);
+        setPickupError("");
+      })
+      .catch((e) => {
+        setPickups([]);
+        setPickupError(e instanceof Error ? e.message : "Gagal memuat permintaan.");
+      });
+  }
 
   useEffect(() => {
     listLoans().then(setLoans);
+    reloadPickups();
   }, []);
+
+  async function handleConfirm(id: number) {
+    setConfirmingId(id);
+    try {
+      await confirmPickup(id);
+      reloadPickups();
+      listLoans().then(setLoans);
+    } catch (e) {
+      setPickupError(e instanceof Error ? e.message : "Gagal mengonfirmasi pengambilan.");
+    } finally {
+      setConfirmingId(null);
+    }
+  }
 
   const counts = useMemo(() => {
     const all = loans ?? [];
@@ -62,6 +101,7 @@ export default function LoansPage({
     { id: "all", label: "Semua", n: counts.all },
     { id: "late", label: "Terlambat", n: counts.late },
     { id: "soon", label: "Segera jatuh tempo", n: counts.soon },
+    { id: "pickup", label: "Menunggu diambil", n: pickups?.length ?? 0 },
   ];
 
   return (
@@ -94,6 +134,71 @@ export default function LoansPage({
         </label>
       </div>
 
+      {filter === "pickup" ? (
+        <section className="dash-card dash-card--flush">
+          {pickupError && <div className="dash-loading">{pickupError}</div>}
+          {!pickups ? (
+            <div className="dash-loading">Memuat permintaan pengambilan…</div>
+          ) : pickups.length === 0 ? (
+            <Empty
+              title="Tidak ada permintaan"
+              hint="Belum ada anggota yang menunggu pengambilan buku."
+            />
+          ) : (
+            <div className="dash-tablewrap">
+              <table className="dash-table">
+                <thead>
+                  <tr>
+                    <th>Peminjam</th>
+                    <th>Buku</th>
+                    <th>Kode</th>
+                    <th>Batas ambil</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pickups
+                    .filter((p) => {
+                      const q = query.trim().toLowerCase();
+                      return (
+                        !q ||
+                        p.borrower.toLowerCase().includes(q) ||
+                        p.bookTitle.toLowerCase().includes(q) ||
+                        p.libraryCard.toLowerCase().includes(q) ||
+                        p.pickupCode.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((p) => (
+                      <tr key={p.id}>
+                        <td>
+                          <strong>{p.borrower}</strong>
+                          <small>{p.libraryCard}</small>
+                        </td>
+                        <td>{p.bookTitle}</td>
+                        <td>
+                          <strong>{p.pickupCode}</strong>
+                        </td>
+                        <td>
+                          {p.pickupExpiresAt
+                            ? formatDate(p.pickupExpiresAt.slice(0, 10))
+                            : "-"}
+                        </td>
+                        <td>
+                          <button
+                            disabled={confirmingId === p.id}
+                            onClick={() => handleConfirm(p.id)}
+                          >
+                            {confirmingId === p.id ? "Memproses…" : "Konfirmasi diambil"}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : (
       <section className="dash-card dash-card--flush">
         {!loans ? (
           <div className="dash-loading">Memuat data peminjaman…</div>
@@ -131,6 +236,7 @@ export default function LoansPage({
           </div>
         )}
       </section>
+      )}
     </>
   );
 }

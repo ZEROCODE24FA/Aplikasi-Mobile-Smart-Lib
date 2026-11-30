@@ -12,6 +12,7 @@ import { createLoanRoutes } from "./admin-loans.js"
 import { createFineRoutes } from "./admin-fines.js"
 import { createDashboardRoutes } from "./admin-dashboard.js"
 import { createUserRoutes } from "./user-routes.js"
+import { expireStalePickups, HOLDING_STATUSES_SQL } from "./pickups.js"
 
 const app = express()
 const port = Number(process.env.PORT || 3001)
@@ -65,8 +66,20 @@ app.get("/api/health", async (_request, response, next) => {
 
 app.get("/api/books", async (_request, response, next) => {
   try {
+    // Permintaan pengambilan yang lewat batas dikembalikan ke stok.
+    await expireStalePickups(pool)
+
     const [rows] = await pool.query(
-      "SELECT id, title, author, genre, rating, format, cover_class, synopsis, (pdf_data IS NOT NULL AND OCTET_LENGTH(pdf_data) > 0) AS has_pdf FROM books WHERE format IN ('Fisik', 'E-Book', 'Buku Elektronik') ORDER BY id",
+      `SELECT b.id, b.title, b.author, b.genre, b.rating, b.format,
+              b.cover_class, b.synopsis, b.stock,
+              (b.pdf_data IS NOT NULL AND OCTET_LENGTH(b.pdf_data) > 0) AS has_pdf,
+              COUNT(l.id) AS active_loans
+         FROM books b
+         LEFT JOIN loans l
+           ON l.book_id = b.id AND l.status IN ${HOLDING_STATUSES_SQL}
+        WHERE b.format IN ('Fisik', 'E-Book', 'Buku Elektronik')
+        GROUP BY b.id
+        ORDER BY b.id`,
     )
 
     const books = rows.map((book) => ({
@@ -79,6 +92,17 @@ app.get("/api/books", async (_request, response, next) => {
       className: book.cover_class,
       synopsis: book.synopsis || "",
       hasPdf: Boolean(book.has_pdf),
+      // Stok hanya berlaku untuk buku fisik; E-Book tidak punya stok.
+      ...(book.format === "Fisik"
+        ? {
+            stock: Number(book.stock),
+            activeLoans: Number(book.active_loans),
+            available: Math.max(
+              Number(book.stock) - Number(book.active_loans),
+              0,
+            ),
+          }
+        : {}),
       action:
         book.format === "Fisik"
           ? "Lihat detail"

@@ -75,7 +75,7 @@ export function createBookRoutes({ pool, requireAdmin }) {
                 (b.pdf_data IS NOT NULL AND OCTET_LENGTH(b.pdf_data) > 0) AS has_pdf,
                 COUNT(l.id) AS active_loans
          FROM books b
-         LEFT JOIN loans l ON l.book_id = b.id AND l.status = 'dipinjam'
+         LEFT JOIN loans l ON l.book_id = b.id AND l.status IN ('dipinjam', 'menunggu_pengambilan')
          ${where}
          GROUP BY b.id
          ORDER BY b.id DESC
@@ -280,7 +280,7 @@ export function createBookRoutes({ pool, requireAdmin }) {
 
       // Cek apakah masih ada peminjaman aktif
       const [activeLoans] = await pool.execute(
-        "SELECT COUNT(*) AS total FROM loans WHERE book_id = ? AND status = 'dipinjam'",
+        "SELECT COUNT(*) AS total FROM loans WHERE book_id = ? AND status IN ('dipinjam', 'menunggu_pengambilan')",
         [bookId],
       )
       if (Number(activeLoans[0].total) > 0) {

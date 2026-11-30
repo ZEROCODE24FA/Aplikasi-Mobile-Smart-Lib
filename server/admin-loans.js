@@ -18,6 +18,7 @@
 // =====================================================
 
 import express from "express"
+import { expireStalePickups, HOLDING_STATUSES_SQL, pickupCode } from "./pickups.js"
 
 // Konstanta bisnis — ubah di sini kalau aturannya berubah
 const LOAN_DURATION_DAYS = 14      // Lama peminjaman default (hari)
@@ -79,6 +80,8 @@ export function createLoanRoutes({ pool, requireAdmin }) {
       const status = typeof request.query.status === "string" ? request.query.status.trim() : ""
       const today = todayString()
 
+      await expireStalePickups(pool)
+
       const conditions = []
       const params = []
 
@@ -92,6 +95,9 @@ export function createLoanRoutes({ pool, requireAdmin }) {
         conditions.push("l.status = 'dipinjam'")
       } else if (status === "dikembalikan") {
         conditions.push("l.status = 'dikembalikan'")
+      } else if (status === "menunggu_pengambilan") {
+        // Permintaan pengambilan dari anggota yang belum diproses petugas
+        conditions.push("l.status = 'menunggu_pengambilan'")
       } else if (status === "terlambat") {
         // Terlambat = masih dipinjam DAN sudah lewat tanggal jatuh tempo
         conditions.push("l.status = 'dipinjam' AND l.due_at < ?")
@@ -114,7 +120,7 @@ export function createLoanRoutes({ pool, requireAdmin }) {
       // Ambil data peminjaman (JOIN 3 tabel + LEFT JOIN fines)
       const [rows] = await pool.query(
         `SELECT l.id, l.user_id, l.book_id, l.admin_id, l.status,
-                l.borrowed_at, l.due_at, l.returned_at,
+                l.borrowed_at, l.due_at, l.returned_at, l.pickup_expires_at,
                 u.full_name   AS borrower,
                 u.library_card AS library_card,
                 u.email       AS email,
@@ -127,7 +133,7 @@ export function createLoanRoutes({ pool, requireAdmin }) {
          FROM loans l
          JOIN users  u ON u.id = l.user_id
          JOIN books  b ON b.id = l.book_id
-         JOIN admins a ON a.id = l.admin_id
+         LEFT JOIN admins a ON a.id = l.admin_id
          LEFT JOIN fines f ON f.loan_id = l.id
          ${where}
          ORDER BY l.id DESC
@@ -147,7 +153,11 @@ export function createLoanRoutes({ pool, requireAdmin }) {
           email: r.email,
           phone: r.phone || "",
           bookTitle: r.book_title,
-          adminName: r.admin_name,
+          adminName: r.admin_name || "",
+          pickupCode: r.status === "menunggu_pengambilan" ? pickupCode(r.id) : null,
+          pickupExpiresAt: r.pickup_expires_at
+            ? new Date(r.pickup_expires_at).toISOString()
+            : null,
           borrowedAt: toDateString(r.borrowed_at),
           dueAt: toDateString(r.due_at),
           returnedAt: toDateString(r.returned_at),
@@ -226,7 +236,7 @@ export function createLoanRoutes({ pool, requireAdmin }) {
         `SELECT b.id, b.title, b.stock,
                 COUNT(l.id) AS active_loans
          FROM books b
-         LEFT JOIN loans l ON l.book_id = b.id AND l.status = 'dipinjam'
+         LEFT JOIN loans l ON l.book_id = b.id AND l.status IN ${HOLDING_STATUSES_SQL}
          WHERE b.id = ?
          GROUP BY b.id`,
         [bookIdNum],
@@ -333,6 +343,13 @@ export function createLoanRoutes({ pool, requireAdmin }) {
         connection.release()
         return response.status(409).json({ message: "Buku ini sudah dikembalikan sebelumnya." })
       }
+      if (loan.status !== "dipinjam") {
+        await connection.rollback()
+        connection.release()
+        return response.status(409).json({
+          message: "Buku ini belum diambil anggota, jadi belum bisa dikembalikan.",
+        })
+      }
 
       // 2. Update status peminjaman
       await connection.execute(
@@ -377,6 +394,77 @@ export function createLoanRoutes({ pool, requireAdmin }) {
       if (fine) responseData.fine = fine
 
       response.json(responseData)
+    } catch (error) {
+      await connection.rollback().catch(() => {})
+      connection.release()
+      next(error)
+    }
+  })
+
+  // --------------------------------------------------
+  // PUT /api/admin/loans/:id/pickup
+  //
+  // Petugas mengonfirmasi bahwa anggota sudah datang dan
+  // mengambil buku (kartu anggota + kode pengambilan dicek).
+  // Status: menunggu_pengambilan → dipinjam,
+  // jatuh tempo = hari ini + 14 hari.
+  // --------------------------------------------------
+  router.put("/loans/:id/pickup", requireAdmin, async (request, response, next) => {
+    const connection = await pool.getConnection()
+    try {
+      const loanId = Number(request.params.id)
+      if (!loanId || loanId <= 0) {
+        connection.release()
+        return response.status(400).json({ message: "ID permintaan tidak valid." })
+      }
+
+      await expireStalePickups(connection)
+      await connection.beginTransaction()
+
+      const [rows] = await connection.execute(
+        `SELECT l.id, l.status, b.title AS book_title, u.full_name AS borrower
+           FROM loans l
+           JOIN books b ON b.id = l.book_id
+           JOIN users u ON u.id = l.user_id
+          WHERE l.id = ? LIMIT 1 FOR UPDATE`,
+        [loanId],
+      )
+      const loan = rows[0]
+
+      if (!loan) {
+        await connection.rollback()
+        connection.release()
+        return response.status(404).json({ message: "Permintaan tidak ditemukan." })
+      }
+      if (loan.status !== "menunggu_pengambilan") {
+        await connection.rollback()
+        connection.release()
+        return response.status(409).json({
+          message:
+            loan.status === "kedaluwarsa"
+              ? "Permintaan ini sudah kedaluwarsa."
+              : "Permintaan ini sudah diproses.",
+        })
+      }
+
+      const borrowDate = todayString()
+      const dueDate = addDays(borrowDate, LOAN_DURATION_DAYS)
+
+      await connection.execute(
+        `UPDATE loans
+            SET status = 'dipinjam', borrowed_at = ?, due_at = ?,
+                admin_id = ?, pickup_expires_at = NULL
+          WHERE id = ?`,
+        [borrowDate, dueDate, request.admin.id, loanId],
+      )
+
+      await connection.commit()
+      connection.release()
+
+      response.json({
+        message: `Buku "${loan.book_title}" diserahkan kepada ${loan.borrower}. Jatuh tempo ${dueDate}.`,
+        loan: { id: loanId, status: "dipinjam", borrowedAt: borrowDate, dueAt: dueDate },
+      })
     } catch (error) {
       await connection.rollback().catch(() => {})
       connection.release()

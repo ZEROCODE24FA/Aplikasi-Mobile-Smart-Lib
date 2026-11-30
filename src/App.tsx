@@ -6,6 +6,7 @@ import {
   type PDFPageProxy,
 } from "pdfjs-dist"
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url"
+import { LIBRARY, formatServiceHours, getOpenStatus } from "./library-config"
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
@@ -1205,6 +1206,8 @@ export default function App() {
   const [pdfLoading, setPdfLoading] = useState(false)
   const [pdfError, setPdfError] = useState("")
   const [pickupBookedId, setPickupBookedId] = useState<number | null>(null)
+  const [pickupCode, setPickupCode] = useState("")
+  const [pickupSubmitting, setPickupSubmitting] = useState(false)
   const [readBookIds, setReadBookIds] = useState<number[]>(() => {
     const stored = localStorage.getItem("smartlib-read-books")
     if (!stored) return []
@@ -1645,6 +1648,58 @@ export default function App() {
     }
   }
 
+  async function createPickupRequest(book: CatalogBook) {
+    if (pickupSubmitting) return
+    setPickupSubmitting(true)
+
+    try {
+      const response = await fetch("/api/user/pickup-requests", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ bookId: book.id }),
+      })
+      const result = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          localStorage.removeItem("smartlib-token")
+          sessionStorage.removeItem("smartlib-token")
+          setAuthToken("")
+        }
+        throw new Error(result.message || "Permintaan tidak dapat dibuat.")
+      }
+
+      // Stok di katalog ikut berubah sesuai data terbaru dari server.
+      const nextStock = {
+        stock: result.book.stock as number,
+        activeLoans: result.book.activeLoans as number,
+        available: result.book.available as number,
+      }
+      setBooks((current) =>
+        current.map((item) =>
+          item.id === book.id ? { ...item, ...nextStock } : item,
+        ),
+      )
+      setSelectedBook((current) =>
+        current && current.id === book.id ? { ...current, ...nextStock } : current,
+      )
+      setPickupCode(result.code)
+      setPickupBookedId(book.id)
+      // Ringkasan Rak Saya tidak berubah: buku yang diminta tidak masuk rak.
+    } catch (requestError) {
+      showToast(
+        requestError instanceof Error
+          ? requestError.message
+          : "Tidak dapat menghubungi server.",
+      )
+    } finally {
+      setPickupSubmitting(false)
+    }
+  }
+
   function toggleSavedBook(book: CatalogBook) {
     if (!signedIn) {
       setPendingSaveId(book.id)
@@ -1665,6 +1720,7 @@ export default function App() {
     setPdfLoading(false)
     setPdfError("")
     setPickupBookedId(null)
+    setPickupCode("")
   }
 
   function openBookDetails(book: CatalogBook) {
@@ -1923,7 +1979,7 @@ export default function App() {
                       </p>
                     </div>
                     <div className="pickup-code">
-                      <strong>SL-{String(selectedBook.id).padStart(4, "0")}</strong>
+                      <strong>{pickupCode}</strong>
                       <small>KODE PENGAMBILAN</small>
                     </div>
                   </div>
@@ -1934,10 +1990,16 @@ export default function App() {
                         <span>Lokasi pengambilan</span>
                         <h3>UPT Perpustakaan UNS</h3>
                       </div>
-                      <span className="pickup-open">Buka hari ini</span>
+                      <span
+                        className={`pickup-open ${
+                          getOpenStatus().open ? "" : "is-closed"
+                        }`}
+                      >
+                        {getOpenStatus().badge}
+                      </span>
                     </div>
                     <p className="pickup-address">
-                      Gedung Perpustakaan UNS, Jl. Ir. Sutami No.36A, Surakarta
+                      {LIBRARY.building}, {LIBRARY.address}
                     </p>
                     <div className="pickup-stock-status" role="status">
                       <span>Ketersediaan sekarang</span>
@@ -1951,11 +2013,11 @@ export default function App() {
                     <div className="pickup-schedule">
                       <div>
                         <span>Hari & jam layanan</span>
-                        <strong>Senin–Jumat · 08.00–15.30</strong>
+                        <strong>{formatServiceHours()}</strong>
                       </div>
                       <div>
                         <span>Batas pengambilan</span>
-                        <strong>2 hari kerja</strong>
+                        <strong>{LIBRARY.pickupWindowDays} hari kerja</strong>
                       </div>
                     </div>
                     <div className="pickup-steps" aria-label="Langkah peminjaman">
@@ -1969,11 +2031,14 @@ export default function App() {
                       <button
                         type="button"
                         className="book-dialog-action"
+                        disabled={pickupSubmitting}
                         onClick={() => {
-                          setPickupBookedId(selectedBook.id)
+                          void createPickupRequest(selectedBook)
                         }}
                       >
-                        Buat permintaan pengambilan
+                        {pickupSubmitting
+                          ? "Membuat permintaan..."
+                          : "Buat permintaan pengambilan"}
                         <Icon name="arrow" size={17} />
                       </button>
                     ) : (
@@ -2839,7 +2904,7 @@ export default function App() {
                   Surakarta, Jawa Tengah
                 </p>
                 <p className="open">
-                  <i /> Buka hari ini hingga 20.00
+                  <i /> {getOpenStatus().detail}
                 </p>
               </div>
               <div className="footer-col">
