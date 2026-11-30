@@ -175,10 +175,12 @@ async function fetchAllPages<T>(
   collectionKey: string
 ): Promise<T[]> {
   const limit = 50;
+  // Endpoint yang sudah punya query (mis. ?status=dipinjam) memakai "&".
+  const joiner = endpoint.includes("?") ? "&" : "?";
 
   const first = await adminFetch<
     PaginatedResponse<T> & Record<string, T[]>
-  >(`${endpoint}?page=1&limit=${limit}`);
+  >(`${endpoint}${joiner}page=1&limit=${limit}`);
 
   const result = first[collectionKey] || [];
   const totalPages = Math.max(
@@ -189,7 +191,7 @@ async function fetchAllPages<T>(
   for (let page = 2; page <= totalPages; page++) {
     const response = await adminFetch<
       PaginatedResponse<T> & Record<string, T[]>
-    >(`${endpoint}?page=${page}&limit=${limit}`);
+    >(`${endpoint}${joiner}page=${page}&limit=${limit}`);
 
     result.push(...(response[collectionKey] || []));
   }
@@ -248,6 +250,21 @@ export async function createBook(input: NewBook): Promise<Book> {
   return mapBook(response.book);
 }
 
+// Tambah / kurangi stok buku fisik (delta positif atau negatif).
+export async function adjustBookStock(
+  id: number,
+  delta: number
+): Promise<{ stock: number; activeLoans: number; available: number }> {
+  const response = await adminFetch<{
+    book: { stock: number; activeLoans: number; available: number };
+  }>(`/api/admin/books/${id}/stock`, {
+    method: "PATCH",
+    body: JSON.stringify({ delta }),
+  });
+
+  return response.book;
+}
+
 export async function removeBook(id: number): Promise<void> {
   await adminFetch<{ message: string }>(
     `/api/admin/books/${id}`,
@@ -286,6 +303,28 @@ function mapLoan(loan: ApiLoan): Loan {
     borrowedAt: loan.borrowedAt,
     dueAt: loan.dueAt,
   };
+}
+
+// Permintaan pengambilan dari anggota yang belum diproses petugas.
+export type PickupRequest = {
+  id: number;
+  borrower: string;
+  libraryCard: string;
+  bookTitle: string;
+  pickupCode: string;
+  pickupExpiresAt: string | null;
+};
+
+export async function listPickupRequests(): Promise<PickupRequest[]> {
+  return fetchAllPages<PickupRequest>(
+    "/api/admin/loans?status=menunggu_pengambilan",
+    "loans"
+  );
+}
+
+// Petugas mengonfirmasi buku sudah diambil → status jadi "dipinjam".
+export async function confirmPickup(id: number): Promise<void> {
+  await adminFetch(`/api/admin/loans/${id}/pickup`, { method: "PUT" });
 }
 
 export async function listLoans(): Promise<Loan[]> {

@@ -14,6 +14,13 @@
 
 import express from "express"
 import jwt from "jsonwebtoken"
+import {
+  expireStalePickups,
+  HOLDING_STATUSES_SQL,
+  pickupCode,
+  pickupDeadline,
+  toSqlDateTime,
+} from "./pickups.js"
 
 // Helper: konversi DATE MySQL menjadi string YYYY-MM-DD
 function toDateString(value) {
@@ -153,6 +160,9 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
       const userId = request.user.id
       const today = new Date().toISOString().slice(0, 10)
 
+      // Permintaan yang lewat batas otomatis kedaluwarsa.
+      await expireStalePickups(pool)
+
       const [rows] = await pool.query(
         `SELECT
            l.id,
@@ -160,6 +170,7 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
            l.borrowed_at,
            l.due_at,
            l.returned_at,
+           l.pickup_expires_at,
            b.id AS book_id,
            b.title,
            b.author,
@@ -173,12 +184,15 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
          JOIN books b ON b.id = l.book_id
          LEFT JOIN fines f ON f.loan_id = l.id
          WHERE l.user_id = ?
+           AND l.status IN ('dipinjam', 'dikembalikan', 'menunggu_pengambilan')
          ORDER BY
            CASE l.status
-             WHEN 'dipinjam' THEN 0
-             ELSE 1
+             WHEN 'menunggu_pengambilan' THEN 0
+             WHEN 'dipinjam' THEN 1
+             ELSE 2
            END,
-           l.due_at ASC`,
+           l.due_at ASC,
+           l.id DESC`,
         [userId],
       )
 
@@ -215,6 +229,10 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
           borrowedAt,
           dueAt,
           returnedAt,
+          code: r.status === "menunggu_pengambilan" ? pickupCode(r.id) : null,
+          pickupExpiresAt: r.pickup_expires_at
+            ? new Date(r.pickup_expires_at).toISOString()
+            : null,
           dueLabel,
           isOverdue,
           book: {
@@ -240,6 +258,116 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
       next(error)
     }
   })
+
+  // ===================================================
+  // POST /api/user/pickup-requests
+  // Membuat permintaan pengambilan buku fisik.
+  //
+  //  - Hanya buku berformat Fisik.
+  //  - Stok ter-booking (stok tersedia berkurang) sampai
+  //    diambil atau kedaluwarsa.
+  //  - Permintaan kedua untuk buku yang sama ditolak (409).
+  //  - Belum dihitung sebagai pinjaman aktif.
+  //  - Semua dalam transaksi + lock baris buku, jadi dua klik
+  //    bersamaan tidak bisa menembus stok.
+  // ===================================================
+
+  router.post(
+    "/pickup-requests",
+    requireUser,
+    async (request, response, next) => {
+      const bookId = Number(request.body?.bookId)
+
+      if (!Number.isSafeInteger(bookId) || bookId < 1) {
+        return response.status(400).json({ message: "ID buku tidak valid." })
+      }
+
+      const connection = await pool.getConnection()
+
+      try {
+        await expireStalePickups(connection)
+        await connection.beginTransaction()
+
+        const [books] = await connection.execute(
+          "SELECT id, title, format, stock FROM books WHERE id = ? LIMIT 1 FOR UPDATE",
+          [bookId],
+        )
+        const book = books[0]
+
+        if (!book) {
+          await connection.rollback()
+          return response.status(404).json({ message: "Buku tidak ditemukan." })
+        }
+
+        if (book.format !== "Fisik") {
+          await connection.rollback()
+          return response.status(400).json({
+            message: "Permintaan pengambilan hanya untuk buku fisik.",
+          })
+        }
+
+        const [existing] = await connection.execute(
+          `SELECT id, status FROM loans
+            WHERE user_id = ? AND book_id = ?
+              AND status IN ${HOLDING_STATUSES_SQL}
+            LIMIT 1`,
+          [request.user.id, bookId],
+        )
+
+        if (existing[0]) {
+          await connection.rollback()
+          return response.status(409).json({
+            message:
+              existing[0].status === "dipinjam"
+                ? "Kamu masih meminjam buku ini."
+                : "Kamu sudah punya permintaan pengambilan aktif untuk buku ini.",
+            code: pickupCode(existing[0].id),
+          })
+        }
+
+        const [counts] = await connection.execute(
+          `SELECT COUNT(*) AS active FROM loans
+            WHERE book_id = ? AND status IN ${HOLDING_STATUSES_SQL}`,
+          [bookId],
+        )
+        const stock = Number(book.stock)
+        const activeLoans = Number(counts[0].active)
+
+        if (stock - activeLoans <= 0) {
+          await connection.rollback()
+          return response.status(409).json({
+            message: "Stok buku habis. Coba lagi setelah stok diperbarui.",
+          })
+        }
+
+        const expiresAt = pickupDeadline()
+        const [result] = await connection.execute(
+          `INSERT INTO loans (user_id, book_id, status, pickup_expires_at)
+           VALUES (?, ?, 'menunggu_pengambilan', ?)`,
+          [request.user.id, bookId, toSqlDateTime(expiresAt)],
+        )
+
+        await connection.commit()
+
+        response.status(201).json({
+          message: "Permintaan pengambilan berhasil dibuat.",
+          code: pickupCode(result.insertId),
+          expiresAt: expiresAt.toISOString(),
+          book: {
+            id: bookId,
+            stock,
+            activeLoans: activeLoans + 1,
+            available: stock - activeLoans - 1,
+          },
+        })
+      } catch (error) {
+        await connection.rollback().catch(() => {})
+        next(error)
+      } finally {
+        connection.release()
+      }
+    },
+  )
 
   // ===================================================
   // GET /api/user/saved-books

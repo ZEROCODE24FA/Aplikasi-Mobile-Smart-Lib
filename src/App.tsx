@@ -6,6 +6,7 @@ import {
   type PDFPageProxy,
 } from "pdfjs-dist"
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url"
+import { LIBRARY, formatServiceHours, getOpenStatus } from "./library-config"
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
@@ -264,6 +265,8 @@ type MemberProfile = {
 type MemberLoan = {
   id: number
   status: string
+  code?: string | null
+  pickupExpiresAt?: string | null
   dueAt: string | null
   dueLabel: string
   isOverdue: boolean
@@ -1082,9 +1085,9 @@ function Dashboard({
                   </button>
                 </div>
                 <p className="loan-flow-note">
-                  Daftar ini menampilkan pinjaman yang sudah tercatat di akun.
-                  Permintaan pengambilan buku belum dihitung sebagai pinjaman
-                  aktif.
+                  Permintaan pengambilan buku tampil di sini beserta kode
+                  tokennya. Tunjukkan kode ke petugas saat mengambil buku;
+                  setelah dikonfirmasi, statusnya berubah menjadi dipinjam.
                 </p>
                 {loans.length ? (
                   <div className="loan-list">
@@ -1103,30 +1106,47 @@ function Dashboard({
                               Sudah dibaca
                             </span>
                           )}
+                          {loan.status === "menunggu_pengambilan" && loan.code && (
+                            <div className="loan-token" role="status">
+                              <span>Kode pengambilan</span>
+                              <strong>{loan.code}</strong>
+                            </div>
+                          )}
                           <div className="progress-meta">
                             <span>
-                              {loan.dueAt
-                                ? `Jatuh tempo ${new Intl.DateTimeFormat(
-                                    "id-ID",
-                                  ).format(
-                                    new Date(`${loan.dueAt}T00:00:00`),
-                                  )}`
-                                : "Tanggal jatuh tempo belum tersedia"}
+                              {loan.status === "menunggu_pengambilan"
+                                ? loan.pickupExpiresAt
+                                  ? `Ambil sebelum ${new Intl.DateTimeFormat(
+                                      "id-ID",
+                                      { dateStyle: "long", timeStyle: "short" },
+                                    ).format(new Date(loan.pickupExpiresAt))}`
+                                  : "Menunggu diambil di perpustakaan"
+                                : loan.dueAt
+                                  ? `Jatuh tempo ${new Intl.DateTimeFormat(
+                                      "id-ID",
+                                    ).format(
+                                      new Date(`${loan.dueAt}T00:00:00`),
+                                    )}`
+                                  : "Tanggal jatuh tempo belum tersedia"}
                             </span>
                             <b
                               className={`loan-status ${
-                                loan.status === "dipinjam"
-                                  ? "active"
-                                  : "returned"
+                                loan.status === "menunggu_pengambilan"
+                                  ? "pending"
+                                  : loan.status === "dipinjam"
+                                    ? "active"
+                                    : "returned"
                               }`}
                             >
-                              {loan.status === "dipinjam"
-                                ? loan.isOverdue
-                                  ? "Terlambat"
-                                  : "Dipinjam"
-                                : loan.status === "dikembalikan"
-                                  ? "Dikembalikan"
-                                  : loan.status}
+                              {loan.status === "menunggu_pengambilan"
+                                ? "Menunggu diambil"
+                                : loan.status === "dipinjam"
+                                  ? loan.isOverdue
+                                    ? "Terlambat"
+                                    : "Dipinjam"
+                                  : loan.status === "dikembalikan"
+                                    ? "Dikembalikan"
+                                    : loan.status}
                             </b>
                           </div>
                         </div>
@@ -1135,7 +1155,7 @@ function Dashboard({
                   </div>
                 ) : (
                   <div className="dashboard-empty">
-                    <p>Belum ada pinjaman yang tercatat di akunmu.</p>
+                    <p>Belum ada pinjaman atau permintaan pengambilan di akunmu.</p>
                     <button onClick={() => onNavigate("home")}>
                       Jelajahi katalog <Icon name="arrow" size={16} />
                     </button>
@@ -1205,6 +1225,8 @@ export default function App() {
   const [pdfLoading, setPdfLoading] = useState(false)
   const [pdfError, setPdfError] = useState("")
   const [pickupBookedId, setPickupBookedId] = useState<number | null>(null)
+  const [pickupCode, setPickupCode] = useState("")
+  const [pickupSubmitting, setPickupSubmitting] = useState(false)
   const [readBookIds, setReadBookIds] = useState<number[]>(() => {
     const stored = localStorage.getItem("smartlib-read-books")
     if (!stored) return []
@@ -1388,6 +1410,39 @@ export default function App() {
     void loadBooks()
     return () => {
       active = false
+    }
+  }, [])
+
+  // Stok dari admin ikut diperbarui: tiap 30 detik dan saat tab dibuka lagi.
+  useEffect(() => {
+    let active = true
+
+    async function refreshStock() {
+      try {
+        const response = await fetch("/api/books")
+        if (!response.ok) return
+        const result = await response.json()
+        if (!active) return
+
+        const next = (result.books as ApiCatalogBook[]).map((book) =>
+          mapCatalogBook(book, null),
+        )
+        setBooks(next)
+        setSelectedBook((current) =>
+          current ? (next.find((book) => book.id === current.id) ?? current) : current,
+        )
+      } catch {
+        /* abaikan: katalog lama tetap tampil */
+      }
+    }
+
+    const timer = window.setInterval(refreshStock, 30000)
+    window.addEventListener("focus", refreshStock)
+
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener("focus", refreshStock)
     }
   }, [])
 
@@ -1645,6 +1700,60 @@ export default function App() {
     }
   }
 
+  async function createPickupRequest(book: CatalogBook) {
+    if (pickupSubmitting) return
+    setPickupSubmitting(true)
+
+    try {
+      const response = await fetch("/api/user/pickup-requests", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ bookId: book.id }),
+      })
+      const result = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          localStorage.removeItem("smartlib-token")
+          sessionStorage.removeItem("smartlib-token")
+          setAuthToken("")
+        }
+        throw new Error(result.message || "Permintaan tidak dapat dibuat.")
+      }
+
+      // Stok di katalog ikut berubah sesuai data terbaru dari server.
+      const nextStock = {
+        stock: result.book.stock as number,
+        activeLoans: result.book.activeLoans as number,
+        available: result.book.available as number,
+      }
+      setBooks((current) =>
+        current.map((item) =>
+          item.id === book.id ? { ...item, ...nextStock } : item,
+        ),
+      )
+      setSelectedBook((current) =>
+        current && current.id === book.id ? { ...current, ...nextStock } : current,
+      )
+      setPickupCode(result.code)
+      setPickupBookedId(book.id)
+      // Muat ulang daftar pinjaman supaya permintaan + kode muncul di akun.
+      setDashboardReloadKey((key) => key + 1)
+      // Ringkasan Rak Saya tidak berubah: buku yang diminta tidak masuk rak.
+    } catch (requestError) {
+      showToast(
+        requestError instanceof Error
+          ? requestError.message
+          : "Tidak dapat menghubungi server.",
+      )
+    } finally {
+      setPickupSubmitting(false)
+    }
+  }
+
   function toggleSavedBook(book: CatalogBook) {
     if (!signedIn) {
       setPendingSaveId(book.id)
@@ -1665,6 +1774,7 @@ export default function App() {
     setPdfLoading(false)
     setPdfError("")
     setPickupBookedId(null)
+    setPickupCode("")
   }
 
   function openBookDetails(book: CatalogBook) {
@@ -1886,7 +1996,8 @@ export default function App() {
                   </p>
                 )
               ) : selectedBook.type === "Fisik" ? (
-                selectedBook.available === 0 ? (
+                selectedBook.available === 0 &&
+                pickupBookedId !== selectedBook.id ? (
                   <div className="pickup-card pickup-card-unavailable" role="status">
                     <span className="book-stock-status is-empty">
                       <i /> Stok habis
@@ -1923,7 +2034,7 @@ export default function App() {
                       </p>
                     </div>
                     <div className="pickup-code">
-                      <strong>SL-{String(selectedBook.id).padStart(4, "0")}</strong>
+                      <strong>{pickupCode}</strong>
                       <small>KODE PENGAMBILAN</small>
                     </div>
                   </div>
@@ -1934,10 +2045,16 @@ export default function App() {
                         <span>Lokasi pengambilan</span>
                         <h3>UPT Perpustakaan UNS</h3>
                       </div>
-                      <span className="pickup-open">Buka hari ini</span>
+                      <span
+                        className={`pickup-open ${
+                          getOpenStatus().open ? "" : "is-closed"
+                        }`}
+                      >
+                        {getOpenStatus().badge}
+                      </span>
                     </div>
                     <p className="pickup-address">
-                      Gedung Perpustakaan UNS, Jl. Ir. Sutami No.36A, Surakarta
+                      {LIBRARY.building}, {LIBRARY.address}
                     </p>
                     <div className="pickup-stock-status" role="status">
                       <span>Ketersediaan sekarang</span>
@@ -1951,11 +2068,11 @@ export default function App() {
                     <div className="pickup-schedule">
                       <div>
                         <span>Hari & jam layanan</span>
-                        <strong>Senin–Jumat · 08.00–15.30</strong>
+                        <strong>{formatServiceHours()}</strong>
                       </div>
                       <div>
                         <span>Batas pengambilan</span>
-                        <strong>2 hari kerja</strong>
+                        <strong>{LIBRARY.pickupWindowDays} hari kerja</strong>
                       </div>
                     </div>
                     <div className="pickup-steps" aria-label="Langkah peminjaman">
@@ -1969,11 +2086,14 @@ export default function App() {
                       <button
                         type="button"
                         className="book-dialog-action"
+                        disabled={pickupSubmitting}
                         onClick={() => {
-                          setPickupBookedId(selectedBook.id)
+                          void createPickupRequest(selectedBook)
                         }}
                       >
-                        Buat permintaan pengambilan
+                        {pickupSubmitting
+                          ? "Membuat permintaan..."
+                          : "Buat permintaan pengambilan"}
                         <Icon name="arrow" size={17} />
                       </button>
                     ) : (
@@ -2839,7 +2959,7 @@ export default function App() {
                   Surakarta, Jawa Tengah
                 </p>
                 <p className="open">
-                  <i /> Buka hari ini hingga 20.00
+                  <i /> {getOpenStatus().detail}
                 </p>
               </div>
               <div className="footer-col">
