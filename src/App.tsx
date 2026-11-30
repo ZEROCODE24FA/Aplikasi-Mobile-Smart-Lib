@@ -1394,6 +1394,39 @@ export default function App() {
     }
   }, [])
 
+  // Stok dari admin ikut diperbarui: tiap 30 detik dan saat tab dibuka lagi.
+  useEffect(() => {
+    let active = true
+
+    async function refreshStock() {
+      try {
+        const response = await fetch("/api/books")
+        if (!response.ok) return
+        const result = await response.json()
+        if (!active) return
+
+        const next = (result.books as ApiCatalogBook[]).map((book) =>
+          mapCatalogBook(book, null),
+        )
+        setBooks(next)
+        setSelectedBook((current) =>
+          current ? (next.find((book) => book.id === current.id) ?? current) : current,
+        )
+      } catch {
+        /* abaikan: katalog lama tetap tampil */
+      }
+    }
+
+    const timer = window.setInterval(refreshStock, 30000)
+    window.addEventListener("focus", refreshStock)
+
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener("focus", refreshStock)
+    }
+  }, [])
+
   useEffect(() => {
     if (!readerId) return
 
@@ -1942,7 +1975,8 @@ export default function App() {
                   </p>
                 )
               ) : selectedBook.type === "Fisik" ? (
-                selectedBook.available === 0 ? (
+                selectedBook.available === 0 &&
+                pickupBookedId !== selectedBook.id ? (
                   <div className="pickup-card pickup-card-unavailable" role="status">
                     <span className="book-stock-status is-empty">
                       <i /> Stok habis

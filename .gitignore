@@ -29,3 +29,6 @@ service-account*.json
 # beside it.
 /.plugins/
 /.opencode-skills/
+
+*.zip
+*:Zone.Identifier

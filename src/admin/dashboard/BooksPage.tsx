@@ -6,6 +6,7 @@ import {
   GENRES,
   Loan,
   NewBook,
+  adjustBookStock,
   cleanTitle,
   coverCss,
   createBook,
@@ -92,6 +93,26 @@ export default function BooksPage() {
       cleanTitle(book.title).toLocaleLowerCase("id") ===
       INTELLIGENCE_BOOK_FORM.title.toLocaleLowerCase("id"),
   );
+
+  const [stockBusyId, setStockBusyId] = useState<number | null>(null);
+
+  async function handleStock(book: Book, delta: number) {
+    if (stockBusyId !== null) return;
+    setStockBusyId(book.id);
+    try {
+      const next = await adjustBookStock(book.id, delta);
+      setBooks((prev) =>
+        (prev ?? []).map((b) => (b.id === book.id ? { ...b, ...next } : b)),
+      );
+    } catch (error) {
+      setNotice({
+        kind: "err",
+        text: error instanceof Error ? error.message : "Stok gagal diperbarui.",
+      });
+    } finally {
+      setStockBusyId(null);
+    }
+  }
 
   async function handleCreate(input: NewBook) {
     const created = await createBook(input);
@@ -207,7 +228,7 @@ export default function BooksPage() {
                   <th>Format</th>
                   <th className="num">Rating</th>
                   <th className="num">Stok</th>
-                  <th className="num">Dipinjam</th>
+                  <th className="num">Dipinjam/dipesan</th>
                   <th className="num">Tersedia</th>
                   <th className="act">
                     <span className="sr-only">Aksi</span>
@@ -247,7 +268,34 @@ export default function BooksPage() {
                       </td>
                       <td className="num">{b.rating.toFixed(1)}</td>
                       <td className="num">
-                        {b.format === "Fisik" ? b.stock ?? "—" : "—"}
+                        {b.format === "Fisik" ? (
+                          <div className="dash-stepper">
+                            <button
+                              className="dash-iconbtn"
+                              onClick={() => handleStock(b, -1)}
+                              disabled={
+                                stockBusyId !== null ||
+                                (b.stock ?? 0) <= activeLoans
+                              }
+                              aria-label={`Kurangi stok ${cleanTitle(b.title)}`}
+                              title="Kurangi stok"
+                            >
+                              −
+                            </button>
+                            <span>{b.stock ?? "—"}</span>
+                            <button
+                              className="dash-iconbtn"
+                              onClick={() => handleStock(b, 1)}
+                              disabled={stockBusyId !== null}
+                              aria-label={`Tambah stok ${cleanTitle(b.title)}`}
+                              title="Tambah stok"
+                            >
+                              +
+                            </button>
+                          </div>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td className="num">
                         {b.format === "Fisik" ? activeLoans : "—"}

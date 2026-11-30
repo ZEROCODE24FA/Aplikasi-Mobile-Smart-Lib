@@ -12,6 +12,7 @@
 // =====================================================
 
 import express from "express"
+import { expireStalePickups, HOLDING_STATUSES_SQL } from "./pickups.js"
 
 export function createBookRoutes({ pool, requireAdmin }) {
   const router = express.Router()
@@ -231,6 +232,20 @@ export function createBookRoutes({ pool, requireAdmin }) {
 
       const cleanSynopsis = typeof synopsis === "string" ? synopsis.trim() : ""
 
+      if (normalizedFormat === "Fisik") {
+        await expireStalePickups(pool)
+        const [holds] = await pool.execute(
+          `SELECT COUNT(*) AS total FROM loans
+            WHERE book_id = ? AND status IN ${HOLDING_STATUSES_SQL}`,
+          [bookId],
+        )
+        if (stockNum < Number(holds[0].total)) {
+          return response.status(409).json({
+            message: `Stok tidak boleh kurang dari ${holds[0].total} eksemplar yang sedang dipinjam atau menunggu diambil.`,
+          })
+        }
+      }
+
       const [result] = await pool.execute(
         `UPDATE books
          SET title = ?, author = ?, genre = ?, rating = ?, format = ?, cover_class = ?, stock = ?, synopsis = ?
@@ -261,6 +276,92 @@ export function createBookRoutes({ pool, requireAdmin }) {
         return response.status(409).json({ message: "Buku dengan judul dan penulis yang sama sudah ada." })
       }
       next(error)
+    }
+  })
+
+  // --------------------------------------------------
+  // PATCH /api/admin/books/:id/stock
+  //
+  // Tambah / kurangi stok buku fisik.
+  // Body: { delta: 1 } atau { delta: -1 } (bilangan bulat, bukan 0)
+  //
+  //  - Hanya buku Fisik.
+  //  - Stok baru tidak boleh < 0 dan tidak boleh < jumlah eksemplar
+  //    yang sedang dipinjam / menunggu diambil.
+  //  - Transaksi + lock baris buku, jadi aman dari klik ganda
+  //    dan dari permintaan anggota yang masuk bersamaan.
+  //  - Panel anggota membaca stok dari tabel yang sama
+  //    (GET /api/books), jadi perubahan langsung terlihat di sana.
+  // --------------------------------------------------
+  router.patch("/books/:id/stock", requireAdmin, async (request, response, next) => {
+    const bookId = Number(request.params.id)
+    const delta = Number(request.body?.delta)
+
+    if (!Number.isSafeInteger(bookId) || bookId < 1) {
+      return response.status(400).json({ message: "ID buku tidak valid." })
+    }
+    if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 1000) {
+      return response.status(400).json({
+        message: "Perubahan stok harus bilangan bulat, bukan 0, maksimal 1000.",
+      })
+    }
+
+    const connection = await pool.getConnection()
+    try {
+      await expireStalePickups(connection)
+      await connection.beginTransaction()
+
+      const [books] = await connection.execute(
+        "SELECT id, title, format, stock FROM books WHERE id = ? LIMIT 1 FOR UPDATE",
+        [bookId],
+      )
+      const book = books[0]
+
+      if (!book) {
+        await connection.rollback()
+        return response.status(404).json({ message: "Buku tidak ditemukan." })
+      }
+      if (book.format !== "Fisik") {
+        await connection.rollback()
+        return response.status(400).json({ message: "E-Book tidak punya stok." })
+      }
+
+      const [holds] = await connection.execute(
+        `SELECT COUNT(*) AS total FROM loans
+          WHERE book_id = ? AND status IN ${HOLDING_STATUSES_SQL}`,
+        [bookId],
+      )
+      const activeLoans = Number(holds[0].total)
+      const nextStock = Number(book.stock) + delta
+
+      if (nextStock < 0) {
+        await connection.rollback()
+        return response.status(409).json({ message: "Stok tidak boleh kurang dari 0." })
+      }
+      if (nextStock < activeLoans) {
+        await connection.rollback()
+        return response.status(409).json({
+          message: `Stok tidak boleh kurang dari ${activeLoans} eksemplar yang sedang dipinjam atau menunggu diambil.`,
+        })
+      }
+
+      await connection.execute("UPDATE books SET stock = ? WHERE id = ?", [nextStock, bookId])
+      await connection.commit()
+
+      response.json({
+        message: "Stok diperbarui.",
+        book: {
+          id: bookId,
+          stock: nextStock,
+          activeLoans,
+          available: nextStock - activeLoans,
+        },
+      })
+    } catch (error) {
+      await connection.rollback().catch(() => {})
+      next(error)
+    } finally {
+      connection.release()
     }
   })
 

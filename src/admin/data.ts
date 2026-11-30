@@ -250,6 +250,21 @@ export async function createBook(input: NewBook): Promise<Book> {
   return mapBook(response.book);
 }
 
+// Tambah / kurangi stok buku fisik (delta positif atau negatif).
+export async function adjustBookStock(
+  id: number,
+  delta: number
+): Promise<{ stock: number; activeLoans: number; available: number }> {
+  const response = await adminFetch<{
+    book: { stock: number; activeLoans: number; available: number };
+  }>(`/api/admin/books/${id}/stock`, {
+    method: "PATCH",
+    body: JSON.stringify({ delta }),
+  });
+
+  return response.book;
+}
+
 export async function removeBook(id: number): Promise<void> {
   await adminFetch<{ message: string }>(
     `/api/admin/books/${id}`,
