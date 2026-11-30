@@ -29,10 +29,16 @@ export default function Layout({
   const [lateCount, setLateCount] = useState<number | null>(null);
 
   useEffect(() => {
-    listLoans().then((l) =>
-      setLateCount(l.filter((x) => daysLate(x.dueAt) > 0).length),
-    );
-  }, []);
+    const refresh = () =>
+      listLoans()
+        .then((l) =>
+          setLateCount(l.filter((x) => daysLate(x.dueAt) > 0).length),
+        )
+        .catch(() => {});
+    refresh();
+    window.addEventListener("smartlib:loans-changed", refresh);
+    return () => window.removeEventListener("smartlib:loans-changed", refresh);
+  }, [page]);
 
   const initials = admin.name
     .split(/\s+/)

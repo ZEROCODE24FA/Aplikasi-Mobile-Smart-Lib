@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>SmartLib — Konsol Testing</title>
+<style>
+  :root {
+    --bg: #f4f6f9; --card: #fff; --ink: #14233c; --muted: #64748b; --line: #dde3ec;
+    --brand: #0f4c81; --ok: #176b43; --warn: #8a5a00; --bad: #b42318;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1722; --card: #17212f; --ink: #e6edf6; --muted: #93a1b5; --line: #2a3648; --brand: #5aa7e6; --ok: #5fd29b; --warn: #f0c36a; --bad: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--brand); color: #fff; padding: 10px 20px; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  header h1 { margin: 0; font-size: 16px; }
+  header .pill { background: rgba(255,255,255,.18); padding: 3px 10px; border-radius: 999px; font-size: 12px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 18px 20px 80px; display: grid; gap: 16px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  h2 { margin: 0 0 4px; font-size: 15px; }
+  .hint { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+  button { font: inherit; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
+  button:hover { border-color: var(--brand); }
+  button.primary { background: var(--brand); color: #fff; border-color: var(--brand); }
+  button.danger { color: var(--bad); }
+  button.small { padding: 2px 7px; font-size: 12px; }
+  input, select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); max-width: 100%; }
+  input[type=number] { width: 80px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  .scroll { overflow-x: auto; }
+  .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; white-space: nowrap; background: var(--line); }
+  .b-dipinjam { background: #daf4e7; color: #176b43; }
+  .b-terlambat { background: #fde3e0; color: #b42318; }
+  .b-menunggu_pengambilan { background: #fdf0cf; color: #8a5a00; }
+  .b-dikembalikan { background: #e8edf2; color: #475569; }
+  .b-kedaluwarsa { background: #ececec; color: #777; }
+  code { background: var(--bg); padding: 1px 6px; border-radius: 4px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+  #toast { position: fixed; right: 16px; bottom: 16px; max-width: 420px; padding: 10px 14px; border-radius: 8px; background: #14233c; color: #fff; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
+  #toast.show { opacity: 1; } #toast.err { background: var(--bad); }
+  details summary { cursor: pointer; color: var(--brand); }
+  textarea { width: 100%; font: 12px ui-monospace, monospace; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+  label.inline { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>SmartLib — Konsol Testing</h1>
+  <span class="pill" id="h-today">…</span>
+  <span class="pill" id="h-offset">…</span>
+  <span class="pill" id="h-snap">…</span>
+  <span style="flex:1"></span>
+  <button onclick="load()">↻ Muat ulang</button>
+</header>
+<main>
+  <section>
+    <h2>⏱ Mesin waktu</h2>
+    <p class="hint">Aplikasi memakai jam asli komputer, jadi "waktu" digeser lewat tanggal di database: <b>Maju</b> = semua tanggal pinjaman/denda digeser mundur (seolah N hari berlalu → buku jadi mendekati/lewat jatuh tempo, permintaan ambil jadi kedaluwarsa). <b>Mundur</b> = sebaliknya.</p>
+    <div class="row">
+      <span>Maju:</span>
+      <button onclick="shift(1)">+1 hari</button><button onclick="shift(3)">+3</button><button onclick="shift(7)">+7</button><button onclick="shift(14)">+14</button><button onclick="shift(30)">+30</button>
+      <span style="width:14px"></span><span>Mundur:</span>
+      <button onclick="shift(-1)">−1 hari</button><button onclick="shift(-7)">−7</button><button onclick="shift(-30)">−30</button>
+    </div>
+    <div class="row">
+      <input id="t-days" type="number" value="5" />
+      <button onclick="shift(+$('t-days').value)" class="primary">Maju N hari</button>
+      <button onclick="shift(-$('t-days').value)">Mundur N hari</button>
+      <span class="hint" style="margin:0">Untuk satu pinjaman saja, pakai tombol di tabel Peminjaman.</span>
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section>
+      <h2>🔑 Masuk sebagai (di aplikasi asli)</h2>
+      <p class="hint">Pilih akun → salin perintah → buka aplikasi (localhost:8443) → tekan F12 → tab Console → tempel → Enter. Kamu langsung login, tanpa kata sandi.</p>
+      <div class="row">
+        <select id="login-user"></select><button onclick="makeToken('user')">Token user</button>
+      </div>
+      <div class="row">
+        <select id="login-admin"></select><button onclick="makeToken('admin')">Token admin</button>
+      </div>
+      <textarea id="token-out" rows="4" placeholder="Perintah login muncul di sini…" readonly></textarea>
+      <div class="row"><button onclick="copyTok()">Salin perintah</button></div>
+    </section>
+
+    <section>
+      <h2>🧪 Skenario & snapshot</h2>
+      <p class="hint">Skenario membuat user <code>penguji1@test.local</code> (kata sandi <code>test1234</code>) dengan 6 pinjaman berbagai status. Snapshot menyimpan semua pinjaman, denda, dan stok agar bisa dikembalikan setelah bereksperimen.</p>
+      <div class="row">
+        <button class="primary" onclick="post('/api/scenario/seed')">Buat skenario uji</button>
+        <button class="danger" onclick="if(confirm('Hapus semua user @test.local beserta pinjamannya?'))post('/api/scenario/clear')">Hapus data uji</button>
+      </div>
+      <div class="row">
+        <button onclick="post('/api/snapshot/save')">💾 Simpan snapshot</button>
+        <button class="danger" onclick="if(confirm('Ganti SEMUA pinjaman/denda/stok dengan isi snapshot?'))post('/api/snapshot/restore')">↩ Pulihkan snapshot</button>
+      </div>
+    </section>
+  </div>
+
+  <section>
+    <h2>📚 Peminjaman</h2>
+    <p class="hint">Edit bebas tanpa aturan alur. Tombol cepat mengatur tanggal relatif terhadap hari ini. Denda dihitung ulang otomatis untuk pinjaman berstatus dikembalikan.</p>
+    <div class="row">
+      <input id="f-text" placeholder="Filter nama / buku / kode…" oninput="renderLoans()" />
+      <select id="f-status" onchange="renderLoans()">
+        <option value="">Semua status</option><option>menunggu_pengambilan</option><option>dipinjam</option><option>terlambat</option><option>dikembalikan</option><option>kedaluwarsa</option>
+      </select>
+    </div>
+    <div class="scroll"><table id="loans"></table></div>
+  </section>
+
+  <div class="grid2">
+    <section>
+      <h2>👤 Aksi sebagai USER</h2>
+      <p class="hint">Meniru tindakan anggota, dengan opsi menembus batasan.</p>
+      <div class="row"><select id="u-user"></select><select id="u-book"></select></div>
+      <div class="row">
+        <label class="inline"><input type="checkbox" id="u-ign-stock" /> abaikan stok</label>
+        <label class="inline"><input type="checkbox" id="u-ign-dup" /> abaikan duplikat</label>
+      </div>
+      <div class="row">
+        <label class="inline">batas ambil (opsional) <input id="u-exp" type="datetime-local" /></label>
+      </div>
+      <div class="row">
+        <button class="primary" onclick="asUser('pickup-request')">Minta ambil buku</button>
+        <button onclick="asUser('save')">Simpan ke rak</button>
+        <button onclick="asUser('unsave')">Hapus dari rak</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>🛠 Aksi sebagai ADMIN</h2>
+      <p class="hint">Tanggal aksi dipakai untuk konfirmasi ambil, pinjam langsung, kembali, dan bayar denda.</p>
+      <div class="row">
+        <label class="inline">tanggal aksi <input id="a-date" type="date" /></label>
+        <label class="inline">admin <select id="a-admin"></select></label>
+      </div>
+      <div class="row"><select id="a-user"></select><select id="a-book"></select></div>
+      <div class="row">
+        <label class="inline">jatuh tempo (opsional) <input id="a-due" type="date" /></label>
+        <label class="inline"><input type="checkbox" id="a-ign-stock" /> abaikan stok</label>
+      </div>
+      <div class="row"><button class="primary" onclick="asAdmin({action:'borrow',userId:v('a-user'),bookId:v('a-book'),ignoreStock:c('a-ign-stock'),dueAt:v('a-due')})">Pinjamkan langsung</button></div>
+      <details style="margin-top:8px"><summary>Buat user baru</summary>
+        <div class="row"><input id="n-name" placeholder="Nama" /><input id="n-email" placeholder="email@test.local" /><input id="n-card" placeholder="No. kartu" /><input id="n-pass" placeholder="kata sandi (test1234)" /></div>
+        <button onclick="asAdmin({action:'create-user',name:v('n-name'),email:v('n-email'),libraryCard:v('n-card'),password:v('n-pass')})">Buat user</button>
+      </details>
+    </section>
+  </div>
+
+  <div class="grid2">
+    <section>
+      <h2>💸 Denda</h2>
+      <div class="scroll"><table id="fines"></table></div>
+    </section>
+    <section>
+      <h2>📦 Stok buku</h2>
+      <div class="scroll"><table id="books"></table></div>
+    </section>
+  </div>
+
+  <section>
+    <h2>👥 Akun</h2>
+    <div class="scroll"><table id="users"></table></div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id)
+const v = (id) => $(id).value.trim()
+const c = (id) => $(id).checked
+let S = null
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]))
+const title = (t) => esc(String(t).replace(/\n/g, " "))
+
+function toast(msg, err) {
+  const t = $("toast")
+  t.textContent = msg
+  t.className = "show" + (err ? " err" : "")
+  clearTimeout(toast.t)
+  toast.t = setTimeout(() => (t.className = ""), err ? 6000 : 3500)
+}
+
+async function api(url, body, method) {
+  const res = await fetch(url, {
+    method: method || (body === undefined ? "GET" : "POST"),
+    headers: { "Content-Type": "application/json", "X-Dev-Console": "1" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.message || "Gagal (" + res.status + ")")
+  return data
+}
+async function post(url, body) {
+  try {
+    const r = await api(url, body || {})
+    toast(r.message || "Berhasil")
+    await load()
+    return r
+  } catch (e) { toast(e.message, true) }
+}
+
+async function load() {
+  try { S = await api("/api/state"); render() } catch (e) { toast(e.message, true) }
+}
+
+const today = () => S.today
+function loanStatus(l) {
+  if (l.status === "dipinjam" && l.due_at && l.due_at < S.today) return "terlambat"
+  return l.status
+}
+function fmtDays(l) {
+  if (l.status === "dipinjam" && l.due_at) {
+    const d = Math.round((Date.parse(l.due_at) - Date.parse(S.today)) / 86400000)
+    return d < 0 ? `terlambat ${-d} hari` : d === 0 ? "jatuh tempo hari ini" : `${d} hari lagi`
+  }
+  if (l.status === "menunggu_pengambilan" && l.pickup_expires_at)
+    return l.pickup_expires_at < S.now ? "lewat batas (akan kedaluwarsa)" : "ambil sebelum " + l.pickup_expires_at.slice(0, 16)
+  return ""
+}
+
+function opts(list, label, sel) {
+  return list.map((x) => `<option value="${x.id}">${label(x)}</option>`).join("")
+}
+
+function render() {
+  $("h-today").textContent = "Hari ini (asli): " + S.today
+  $("h-offset").textContent = "Geseran waktu: " + (S.offsetDays > 0 ? "+" : "") + S.offsetDays + " hari"
+  $("h-snap").textContent = S.snapshotAt ? "Snapshot: " + S.snapshotAt : "Snapshot: belum ada"
+
+  const keep = (id) => $(id).value
+  const prev = { lu: keep("login-user"), la: keep("login-admin"), uu: keep("u-user"), ub: keep("u-book"), au: keep("a-user"), ab: keep("a-book"), aa: keep("a-admin") }
+  const uOpt = opts(S.users, (u) => `#${u.id} ${esc(u.full_name)} (${esc(u.email)})`)
+  const bOpt = opts(S.books.filter((b) => b.format === "Fisik"), (b) => `#${b.id} ${title(b.title)} — sisa ${Math.max(b.stock - b.held, 0)}/${b.stock}`)
+  $("login-user").innerHTML = uOpt
+  $("u-user").innerHTML = uOpt
+  $("a-user").innerHTML = uOpt
+  $("login-admin").innerHTML = opts(S.admins, (a) => `#${a.id} ${esc(a.full_name)} (${esc(a.email)})${a.is_active ? "" : " — nonaktif"}`)
+  $("a-admin").innerHTML = opts(S.admins, (a) => `#${a.id} ${esc(a.full_name)}`)
+  $("u-book").innerHTML = bOpt
+  $("a-book").innerHTML = bOpt
+  for (const [id, key] of [["login-user", "lu"], ["login-admin", "la"], ["u-user", "uu"], ["u-book", "ub"], ["a-user", "au"], ["a-book", "ab"], ["a-admin", "aa"]]) {
+    if (prev[key] && [...$(id).options].some((o) => o.value === prev[key])) $(id).value = prev[key]
+  }
+  if (!$("a-date").value) $("a-date").value = S.today
+
+  renderLoans()
+
+  $("fines").innerHTML =
+    "<tr><th>ID</th><th>Peminjam / buku</th><th>Nominal</th><th>Status</th><th></th></tr>" +
+    (S.loans.filter((l) => l.fine_id).map((l) => `<tr>
+      <td>#${l.fine_id}</td><td>${esc(l.user_name)}<br><small>${title(l.book_title)}</small></td>
+      <td>Rp ${Number(l.fine_amount).toLocaleString("id-ID")}</td>
+      <td><span class="badge ${l.fine_status === "lunas" ? "b-dipinjam" : "b-terlambat"}">${esc(l.fine_status)}</span></td>
+      <td>${l.fine_status === "lunas"
+        ? `<button class="small" onclick="asAdmin({action:'pay-fine',fineId:${l.fine_id},paid:false})">Batalkan lunas</button>`
+        : `<button class="small" onclick="asAdmin({action:'pay-fine',fineId:${l.fine_id},paid:true})">Tandai lunas</button>`}
+        <button class="small" onclick="setFine(${l.fine_id},${l.fine_amount})">Ubah nominal</button></td></tr>`).join("") ||
+      `<tr><td colspan="5" class="hint">Belum ada denda.</td></tr>`)
+
+  $("books").innerHTML =
+    "<tr><th>ID</th><th>Judul</th><th>Format</th><th>Stok</th><th>Dipegang</th><th></th></tr>" +
+    S.books.map((b) => `<tr><td>#${b.id}</td><td>${title(b.title)}</td><td>${esc(b.format)}</td>
+      <td>${b.format === "Fisik" ? b.stock : "—"}</td><td>${b.held}</td>
+      <td>${b.format === "Fisik" ? `<button class="small" onclick="asAdmin({action:'stock',bookId:${b.id},delta:-1})">−1</button>
+        <button class="small" onclick="asAdmin({action:'stock',bookId:${b.id},delta:1})">+1</button>
+        <button class="small" onclick="setStock(${b.id},${b.stock})">Set</button>` : ""}</td></tr>`).join("")
+
+  $("users").innerHTML =
+    "<tr><th>ID</th><th>Nama</th><th>Email</th><th>Kartu</th><th>Telepon</th><th></th></tr>" +
+    S.users.map((u) => `<tr><td>#${u.id}</td><td>${esc(u.full_name)}</td><td>${esc(u.email)}</td><td>${esc(u.library_card || "-")}</td><td>${esc(u.phone)}</td>
+      <td><button class="small danger" onclick="delUser(${u.id},'${esc(u.full_name).replace(/'/g, "")}')">Hapus</button></td></tr>`).join("")
+}
+
+function renderLoans() {
+  if (!S) return
+  const q = v("f-text").toLowerCase()
+  const st = v("f-status")
+  const rows = S.loans.filter((l) => {
+    const eff = loanStatus(l)
+    if (st && eff !== st) return false
+    if (!q) return true
+    return `${l.user_name} ${l.book_title} ${l.code} ${l.library_card || ""}`.toLowerCase().includes(q)
+  })
+  $("loans").innerHTML =
+    "<tr><th>ID</th><th>Peminjam</th><th>Buku</th><th>Status</th><th>Dipinjam</th><th>Jatuh tempo</th><th>Kembali</th><th>Aksi</th></tr>" +
+    (rows.map((l) => {
+      const eff = loanStatus(l)
+      const fine = l.fine_id ? `<br><small>denda Rp ${Number(l.fine_amount).toLocaleString("id-ID")} (${esc(l.fine_status)})</small>` : ""
+      return `<tr>
+        <td>#${l.id}${l.status === "menunggu_pengambilan" ? `<br><code>${esc(l.code)}</code>` : ""}</td>
+        <td>${esc(l.user_name)}<br><small>${esc(l.library_card || "")}</small></td>
+        <td>${title(l.book_title)}</td>
+        <td><span class="badge b-${eff}">${esc(eff)}</span><br><small>${esc(fmtDays(l))}</small>${fine}</td>
+        <td>${esc(l.borrowed_at || "—")}</td><td>${esc(l.due_at || "—")}</td><td>${esc(l.returned_at || "—")}</td>
+        <td>${actions(l)}</td></tr>`
+    }).join("") || `<tr><td colspan="8" class="hint">Tidak ada data.</td></tr>`)
+}
+
+function actions(l) {
+  const q = (a, n) => `quick(${l.id},'${a}',${n || 0})`
+  const b = (label, js, cls) => `<button class="small ${cls || ""}" onclick="${js}">${label}</button>`
+  const btns = []
+  if (l.status === "menunggu_pengambilan") {
+    btns.push(b("✔ Konfirmasi diambil", `asAdmin({action:'confirm-pickup',loanId:${l.id},date:v('a-date')})`))
+    btns.push(b("Lewat batas", q("expire-now")))
+    btns.push(b("Kedaluwarsa", q("mark-expired")))
+  }
+  if (l.status === "dipinjam") {
+    btns.push(b("↩ Kembalikan", `asAdmin({action:'return',loanId:${l.id},date:v('a-date')})`))
+  }
+  btns.push(b("Jatuh tempo hari ini", q("due-in", 0)))
+  btns.push(b("Terlambat…", `askN(${l.id},'overdue','Terlambat berapa hari?',3)`))
+  btns.push(b("Jatuh tempo…", `askN(${l.id},'due-in','Jatuh tempo berapa hari lagi?',5)`))
+  btns.push(b("Kembali telat…", `askN(${l.id},'return-late','Dikembalikan terlambat berapa hari?',4)`))
+  btns.push(b("Hitung ulang denda", q("recalc-fine")))
+  btns.push(b("⏩ +7 hari", `shiftOne(${l.id},7)`))
+  btns.push(b("⏪ −7 hari", `shiftOne(${l.id},-7)`))
+  btns.push(b("Edit…", `editLoan(${l.id})`))
+  btns.push(b("Hapus", `delLoan(${l.id})`, "danger"))
+  return `<div class="row" style="max-width:520px">${btns.join("")}</div>`
+}
+
+// ---- aksi ----
+const shift = (days) => post("/api/time/shift", { days })
+const shiftOne = (loanId, days) => post("/api/time/shift", { days, loanId })
+const quick = (id, action, n) => post(`/api/loans/${id}/quick`, { action, n })
+function askN(id, action, q, def) {
+  const n = prompt(q, def)
+  if (n === null) return
+  quick(id, action, Number(n))
+}
+function asAdmin(body) {
+  if (!body.date) body.date = v("a-date") || undefined
+  if (!body.adminId) body.adminId = v("a-admin") || undefined
+  return post("/api/as-admin", body)
+}
+function asUser(action) {
+  return post("/api/as-user", {
+    action,
+    userId: v("u-user"),
+    bookId: v("u-book"),
+    ignoreStock: c("u-ign-stock"),
+    ignoreDuplicate: c("u-ign-dup"),
+    pickupExpiresAt: v("u-exp") || undefined,
+  })
+}
+function setFine(id, cur) {
+  const n = prompt("Nominal denda baru (Rp):", cur)
+  if (n !== null) asAdmin({ action: "set-fine", fineId: id, amount: n })
+}
+function setStock(id, cur) {
+  const n = prompt("Stok baru:", cur)
+  if (n !== null) asAdmin({ action: "stock", bookId: id, stock: n })
+}
+function delLoan(id) {
+  if (!confirm(`Hapus peminjaman #${id}?`)) return
+  api(`/api/loans/${id}`, undefined, "DELETE").then((r) => { toast(r.message); load() }).catch((e) => toast(e.message, true))
+}
+function delUser(id, name) {
+  if (confirm(`Hapus user #${id} (${name}) beserta semua pinjamannya?`)) asAdmin({ action: "delete-user", userId: id })
+}
+function editLoan(id) {
+  const l = S.loans.find((x) => x.id === id)
+  const status = prompt("Status (menunggu_pengambilan / dipinjam / dikembalikan / kedaluwarsa):", l.status)
+  if (status === null) return
+  const f = (label, cur) => { const r = prompt(label + " (YYYY-MM-DD, kosong = NULL; Batal = tidak diubah):", cur || ""); return r }
+  const patch = { status }
+  const b = f("Tanggal dipinjam", l.borrowed_at); if (b !== null) patch.borrowedAt = b || null
+  const d = f("Jatuh tempo", l.due_at); if (d !== null) patch.dueAt = d || null
+  const r = f("Tanggal kembali", l.returned_at); if (r !== null) patch.returnedAt = r || null
+  if (status === "menunggu_pengambilan") {
+    const p = prompt("Batas ambil (YYYY-MM-DD HH:mm, kosong = otomatis):", (l.pickup_expires_at || "").slice(0, 16))
+    if (p !== null && p) patch.pickupExpiresAt = p
+  }
+  post(`/api/loans/${id}/update`, patch)
+}
+async function makeToken(role) {
+  try {
+    const r = await api("/api/token", { role, id: v(role === "admin" ? "login-admin" : "login-user") })
+    $("token-out").value = r.snippet
+    toast("Perintah login dibuat. Salin lalu tempel di Console aplikasi.")
+  } catch (e) { toast(e.message, true) }
+}
+function copyTok() {
+  const t = $("token-out")
+  if (!t.value) return toast("Buat token dulu.", true)
+  navigator.clipboard.writeText(t.value).then(() => toast("Disalin."), () => { t.select(); document.execCommand("copy"); toast("Disalin.") })
+}
+
+load()
+</script>
+</body>
+</html>

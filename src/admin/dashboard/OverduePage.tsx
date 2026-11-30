@@ -1,20 +1,28 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Loan,
+  ReturnResult,
   daysLate,
+  estimateFine,
   formatDate,
+  formatRupiah,
   listLoans,
   mailLink,
   reminderMessage,
   whatsappLink,
 } from "../data";
 import { Empty, Icon, PageHead } from "./ui";
+import ReturnModal from "./ReturnModal";
 
 export default function OverduePage() {
   const [loans, setLoans] = useState<Loan[] | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
 
-  useEffect(() => {
+  const [returning, setReturning] = useState<Loan | null>(null);
+  const [notice, setNotice] = useState<{ kind: "ok" | "warn"; text: string; fine: boolean } | null>(null);
+  const closeReturn = useCallback(() => setReturning(null), []);
+
+  const reload = useCallback(() => {
     listLoans().then((all) =>
       setLoans(
         all
@@ -23,6 +31,14 @@ export default function OverduePage() {
       ),
     );
   }, []);
+
+  useEffect(reload, [reload]);
+
+  function handleReturned(result: ReturnResult) {
+    setReturning(null);
+    setNotice({ kind: result.fine ? "warn" : "ok", text: result.message, fine: Boolean(result.fine) });
+    reload();
+  }
 
   async function copy(loan: Loan) {
     try {
@@ -42,6 +58,13 @@ export default function OverduePage() {
         Urut dari yang paling lama terlambat. Tombol WhatsApp dan Email membuka aplikasinya dengan
         pesan pengingat yang sudah terisi, tinggal dikirim.
       </p>
+
+      {notice && (
+        <div className={`dash-notice dash-notice--${notice.kind}`} role="status">
+          {notice.text}
+          {notice.fine && <a href="#/denda">Lihat di Manajemen Denda</a>}
+        </div>
+      )}
 
       {!loans ? (
         <div className="dash-card dash-loading">Memuat data keterlambatan…</div>
@@ -70,6 +93,9 @@ export default function OverduePage() {
                   <small>
                     {l.phone} · {l.email}
                   </small>
+                  <small className="dash-finehint">
+                    Denda sementara {formatRupiah(estimateFine(l.dueAt))}
+                  </small>
                 </div>
                 <div className="dash-latecard__act">
                   <a className="dash-btn dash-btn--wa" href={whatsappLink(l)} target="_blank" rel="noreferrer">
@@ -86,6 +112,9 @@ export default function OverduePage() {
                   >
                     <Icon name="mail" /> Email
                   </a>
+                  <button className="dash-btn dash-btn--primary" onClick={() => setReturning(l)}>
+                    <Icon name="check" /> Kembalikan
+                  </button>
                   <button className="dash-btn" onClick={() => copy(l)}>
                     <Icon name={copiedId === l.id ? "check" : "copy"} />
                     {copiedId === l.id ? "Tersalin" : "Salin pesan"}
@@ -95,6 +124,10 @@ export default function OverduePage() {
             );
           })}
         </div>
+      )}
+
+      {returning && (
+        <ReturnModal loan={returning} onClose={closeReturn} onDone={handleReturned} />
       )}
     </>
   );

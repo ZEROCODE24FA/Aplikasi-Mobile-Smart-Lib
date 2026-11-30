@@ -32,3 +32,7 @@ service-account*.json
 
 *.zip
 *:Zone.Identifier
+
+# konsol testing
+dev-tools/.time-offset.json
+dev-tools/.snapshot.json

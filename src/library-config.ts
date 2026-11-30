@@ -18,6 +18,9 @@ export const LIBRARY = {
   closeTime: "15.30",
   // Batas pengambilan buku setelah permintaan dibuat (hari kerja).
   pickupWindowDays: 2,
+  // Denda keterlambatan per hari (Rupiah).
+  // Samakan dengan FINE_PER_DAY di server/admin-loans.js.
+  finePerDay: 1000,
 } as const
 
 const DAY_NAMES = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"]
