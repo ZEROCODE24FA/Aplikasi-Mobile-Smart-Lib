@@ -1,16 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Loan,
   PickupRequest,
+  ReturnResult,
   confirmPickup,
   daysLate,
   daysUntil,
+  estimateFine,
   formatDate,
+  formatRupiah,
   listLoans,
   listPickupRequests,
   loanStatus,
 } from "../data";
 import { Empty, Icon, PageHead } from "./ui";
+import ReturnModal from "./ReturnModal";
 
 type Filter = "all" | "late" | "soon" | "pickup";
 
@@ -36,6 +40,15 @@ export default function LoansPage({
   const [pickups, setPickups] = useState<PickupRequest[] | null>(null);
   const [pickupError, setPickupError] = useState("");
   const [confirmingId, setConfirmingId] = useState<number | null>(null);
+  const [returning, setReturning] = useState<Loan | null>(null);
+  const [notice, setNotice] = useState<{ kind: "ok" | "warn"; text: string; fine: boolean } | null>(null);
+  const closeReturn = useCallback(() => setReturning(null), []);
+
+  function handleReturned(result: ReturnResult) {
+    setReturning(null);
+    setNotice({ kind: result.fine ? "warn" : "ok", text: result.message, fine: Boolean(result.fine) });
+    listLoans().then(setLoans);
+  }
 
   function reloadPickups() {
     listPickupRequests()
@@ -134,6 +147,13 @@ export default function LoansPage({
         </label>
       </div>
 
+      {notice && (
+        <div className={`dash-notice dash-notice--${notice.kind}`} role="status">
+          {notice.text}
+          {notice.fine && <a href="#/denda">Lihat di Manajemen Denda</a>}
+        </div>
+      )}
+
       {filter === "pickup" ? (
         <section className="dash-card dash-card--flush">
           {pickupError && <div className="dash-loading">{pickupError}</div>}
@@ -214,6 +234,7 @@ export default function LoansPage({
                   <th>Dipinjam</th>
                   <th>Jatuh tempo</th>
                   <th>Status</th>
+                  <th>Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -228,6 +249,16 @@ export default function LoansPage({
                     <td>{formatDate(l.dueAt)}</td>
                     <td>
                       <StatusBadge loan={l} />
+                      {daysLate(l.dueAt) > 0 && (
+                        <small className="dash-finehint">
+                          Denda sementara {formatRupiah(estimateFine(l.dueAt))}
+                        </small>
+                      )}
+                    </td>
+                    <td>
+                      <button className="dash-btn dash-btn--primary" onClick={() => setReturning(l)}>
+                        Kembalikan
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -236,6 +267,10 @@ export default function LoansPage({
           </div>
         )}
       </section>
+      )}
+
+      {returning && (
+        <ReturnModal loan={returning} onClose={closeReturn} onDone={handleReturned} />
       )}
     </>
   );

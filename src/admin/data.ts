@@ -1,5 +1,6 @@
 
 import { getToken, clearToken } from "./auth";
+import { LIBRARY } from "../library-config";
 
 // =====================================================
 // SMARTLIB UNS — ADMIN DATA
@@ -325,6 +326,35 @@ export async function listPickupRequests(): Promise<PickupRequest[]> {
 // Petugas mengonfirmasi buku sudah diambil → status jadi "dipinjam".
 export async function confirmPickup(id: number): Promise<void> {
   await adminFetch(`/api/admin/loans/${id}/pickup`, { method: "PUT" });
+}
+
+export type ReturnResult = {
+  message: string;
+  fine?: { id: number; amount: number; daysLate: number; status: string };
+};
+
+// Petugas memproses pengembalian. Server menghitung denda otomatis
+// (Rp 1.000 x hari terlambat) dan menyimpannya ke tabel denda.
+export async function returnLoan(id: number): Promise<ReturnResult> {
+  const result = await adminFetch<ReturnResult>(
+    `/api/admin/loans/${id}/return`,
+    { method: "PUT", body: JSON.stringify({}) }
+  );
+  // Memberi tahu komponen lain (mis. badge Terlambat di sidebar).
+  window.dispatchEvent(new Event("smartlib:loans-changed"));
+  return result;
+}
+
+export const formatRupiah = (amount: number) =>
+  new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(amount);
+
+// Perkiraan denda berjalan untuk buku yang belum dikembalikan.
+export function estimateFine(dueAt: string): number {
+  return daysLate(dueAt) * LIBRARY.finePerDay;
 }
 
 export async function listLoans(): Promise<Loan[]> {

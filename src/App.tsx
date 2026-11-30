@@ -267,6 +267,12 @@ type MemberLoan = {
   status: string
   code?: string | null
   pickupExpiresAt?: string | null
+  returnedAt?: string | null
+  fine?: {
+    id: number
+    amount: number | string
+    status: "belum_bayar" | "lunas"
+  } | null
   dueAt: string | null
   dueLabel: string
   isOverdue: boolean
@@ -275,6 +281,80 @@ type MemberLoan = {
 
 type AuthResponse = {
   token: string
+}
+
+const rupiah = (amount: number) =>
+  new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(amount)
+
+// Hari keterlambatan dari tanggal jatuh tempo (YYYY-MM-DD), 0 jika belum telat.
+function overdueDays(dueAt: string | null) {
+  if (!dueAt) return 0
+  const due = new Date(`${dueAt}T00:00:00`)
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  return Math.max(Math.round((today.getTime() - due.getTime()) / 86400000), 0)
+}
+
+// Denda yang tersimpan (sudah dikembalikan) atau perkiraan (masih dipinjam & telat).
+function loanFine(loan: MemberLoan) {
+  if (loan.fine) {
+    return {
+      amount: Number(loan.fine.amount),
+      kind: loan.fine.status === "lunas" ? "paid" : "unpaid",
+    } as const
+  }
+  if (loan.status === "dipinjam") {
+    const days = overdueDays(loan.dueAt)
+    if (days > 0) {
+      return {
+        amount: days * LIBRARY.finePerDay,
+        kind: "estimate",
+        days,
+      } as const
+    }
+  }
+  return null
+}
+
+function totalUnpaidFine(loans: MemberLoan[]) {
+  return loans.reduce((sum, loan) => {
+    const fine = loanFine(loan)
+    return fine && fine.kind !== "paid" ? sum + fine.amount : sum
+  }, 0)
+}
+
+function LoanFineLine({ loan }: { loan: MemberLoan }) {
+  const fine = loanFine(loan)
+  if (!fine) return null
+  return (
+    <div className={`loan-fine loan-fine-${fine.kind}`} role="status">
+      <span>
+        {fine.kind === "estimate"
+          ? `Denda sementara · terlambat ${fine.days} hari`
+          : fine.kind === "paid"
+            ? "Denda"
+            : "Denda belum dibayar"}
+      </span>
+      <strong>{rupiah(fine.amount)}</strong>
+      {fine.kind === "paid" && <em>Lunas</em>}
+    </div>
+  )
+}
+
+function FineBanner({ loans }: { loans: MemberLoan[] }) {
+  const total = totalUnpaidFine(loans)
+  if (total <= 0) return null
+  return (
+    <p className="loan-fine-banner" role="status">
+      Total denda yang belum dibayar: <strong>{rupiah(total)}</strong>.
+      Pembayaran dilakukan langsung di perpustakaan; denda berjalan bertambah{" "}
+      {rupiah(LIBRARY.finePerDay)} per hari sampai buku dikembalikan.
+    </p>
+  )
 }
 
 function BookCover({
@@ -913,6 +993,7 @@ function Dashboard({
                     <strong>{profile.stats.returnedLoans}</strong>
                   </article>
                 </div>
+                <FineBanner loans={loans} />
                 <section className="current-loans dashboard-panel">
                   <div className="widget-head">
                     <div>
@@ -943,6 +1024,7 @@ function Dashboard({
                                   Sudah dibaca
                                 </span>
                               )}
+                              <LoanFineLine loan={loan} />
                               <div className="progress-meta">
                                 <span>
                                   {loan.dueAt
@@ -1089,6 +1171,7 @@ function Dashboard({
                   tokennya. Tunjukkan kode ke petugas saat mengambil buku;
                   setelah dikonfirmasi, statusnya berubah menjadi dipinjam.
                 </p>
+                <FineBanner loans={loans} />
                 {loans.length ? (
                   <div className="loan-list">
                     {loans.map((loan) => (
@@ -1112,6 +1195,7 @@ function Dashboard({
                               <strong>{loan.code}</strong>
                             </div>
                           )}
+                          <LoanFineLine loan={loan} />
                           <div className="progress-meta">
                             <span>
                               {loan.status === "menunggu_pengambilan"
@@ -1121,13 +1205,19 @@ function Dashboard({
                                       { dateStyle: "long", timeStyle: "short" },
                                     ).format(new Date(loan.pickupExpiresAt))}`
                                   : "Menunggu diambil di perpustakaan"
-                                : loan.dueAt
-                                  ? `Jatuh tempo ${new Intl.DateTimeFormat(
+                                : loan.status === "dikembalikan" && loan.returnedAt
+                                  ? `Dikembalikan ${new Intl.DateTimeFormat(
                                       "id-ID",
                                     ).format(
-                                      new Date(`${loan.dueAt}T00:00:00`),
+                                      new Date(`${loan.returnedAt}T00:00:00`),
                                     )}`
-                                  : "Tanggal jatuh tempo belum tersedia"}
+                                  : loan.dueAt
+                                    ? `Jatuh tempo ${new Intl.DateTimeFormat(
+                                        "id-ID",
+                                      ).format(
+                                        new Date(`${loan.dueAt}T00:00:00`),
+                                      )}`
+                                    : "Tanggal jatuh tempo belum tersedia"}
                             </span>
                             <b
                               className={`loan-status ${

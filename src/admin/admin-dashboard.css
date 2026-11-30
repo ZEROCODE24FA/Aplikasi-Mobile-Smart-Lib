@@ -1252,3 +1252,25 @@
 .dash-stepper span { min-width: 1.5em; text-align: center; font-variant-numeric: tabular-nums; }
 .dash-stepper .dash-iconbtn { width: 28px; height: 28px; line-height: 1; font-size: 16px; }
 .dash-stepper .dash-iconbtn:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ---------- Denda sementara & tombol kembalikan ---------- */
+.dash-finehint {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--adm-danger);
+}
+
+.dash-return-facts {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+
+.dash-notice a {
+  margin-left: auto;
+  font-weight: 600;
+  color: inherit;
+  text-decoration: underline;
+}
