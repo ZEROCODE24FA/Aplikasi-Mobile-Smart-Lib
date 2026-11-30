@@ -160,6 +160,9 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
       const userId = request.user.id
       const today = new Date().toISOString().slice(0, 10)
 
+      // Permintaan yang lewat batas otomatis kedaluwarsa.
+      await expireStalePickups(pool)
+
       const [rows] = await pool.query(
         `SELECT
            l.id,
@@ -167,6 +170,7 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
            l.borrowed_at,
            l.due_at,
            l.returned_at,
+           l.pickup_expires_at,
            b.id AS book_id,
            b.title,
            b.author,
@@ -180,13 +184,15 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
          JOIN books b ON b.id = l.book_id
          LEFT JOIN fines f ON f.loan_id = l.id
          WHERE l.user_id = ?
-           AND l.status IN ('dipinjam', 'dikembalikan')
+           AND l.status IN ('dipinjam', 'dikembalikan', 'menunggu_pengambilan')
          ORDER BY
            CASE l.status
-             WHEN 'dipinjam' THEN 0
-             ELSE 1
+             WHEN 'menunggu_pengambilan' THEN 0
+             WHEN 'dipinjam' THEN 1
+             ELSE 2
            END,
-           l.due_at ASC`,
+           l.due_at ASC,
+           l.id DESC`,
         [userId],
       )
 
@@ -223,6 +229,10 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
           borrowedAt,
           dueAt,
           returnedAt,
+          code: r.status === "menunggu_pengambilan" ? pickupCode(r.id) : null,
+          pickupExpiresAt: r.pickup_expires_at
+            ? new Date(r.pickup_expires_at).toISOString()
+            : null,
           dueLabel,
           isOverdue,
           book: {

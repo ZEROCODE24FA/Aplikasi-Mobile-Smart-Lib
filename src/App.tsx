@@ -265,6 +265,8 @@ type MemberProfile = {
 type MemberLoan = {
   id: number
   status: string
+  code?: string | null
+  pickupExpiresAt?: string | null
   dueAt: string | null
   dueLabel: string
   isOverdue: boolean
@@ -1083,9 +1085,9 @@ function Dashboard({
                   </button>
                 </div>
                 <p className="loan-flow-note">
-                  Daftar ini menampilkan pinjaman yang sudah tercatat di akun.
-                  Permintaan pengambilan buku belum dihitung sebagai pinjaman
-                  aktif.
+                  Permintaan pengambilan buku tampil di sini beserta kode
+                  tokennya. Tunjukkan kode ke petugas saat mengambil buku;
+                  setelah dikonfirmasi, statusnya berubah menjadi dipinjam.
                 </p>
                 {loans.length ? (
                   <div className="loan-list">
@@ -1104,30 +1106,47 @@ function Dashboard({
                               Sudah dibaca
                             </span>
                           )}
+                          {loan.status === "menunggu_pengambilan" && loan.code && (
+                            <div className="loan-token" role="status">
+                              <span>Kode pengambilan</span>
+                              <strong>{loan.code}</strong>
+                            </div>
+                          )}
                           <div className="progress-meta">
                             <span>
-                              {loan.dueAt
-                                ? `Jatuh tempo ${new Intl.DateTimeFormat(
-                                    "id-ID",
-                                  ).format(
-                                    new Date(`${loan.dueAt}T00:00:00`),
-                                  )}`
-                                : "Tanggal jatuh tempo belum tersedia"}
+                              {loan.status === "menunggu_pengambilan"
+                                ? loan.pickupExpiresAt
+                                  ? `Ambil sebelum ${new Intl.DateTimeFormat(
+                                      "id-ID",
+                                      { dateStyle: "long", timeStyle: "short" },
+                                    ).format(new Date(loan.pickupExpiresAt))}`
+                                  : "Menunggu diambil di perpustakaan"
+                                : loan.dueAt
+                                  ? `Jatuh tempo ${new Intl.DateTimeFormat(
+                                      "id-ID",
+                                    ).format(
+                                      new Date(`${loan.dueAt}T00:00:00`),
+                                    )}`
+                                  : "Tanggal jatuh tempo belum tersedia"}
                             </span>
                             <b
                               className={`loan-status ${
-                                loan.status === "dipinjam"
-                                  ? "active"
-                                  : "returned"
+                                loan.status === "menunggu_pengambilan"
+                                  ? "pending"
+                                  : loan.status === "dipinjam"
+                                    ? "active"
+                                    : "returned"
                               }`}
                             >
-                              {loan.status === "dipinjam"
-                                ? loan.isOverdue
-                                  ? "Terlambat"
-                                  : "Dipinjam"
-                                : loan.status === "dikembalikan"
-                                  ? "Dikembalikan"
-                                  : loan.status}
+                              {loan.status === "menunggu_pengambilan"
+                                ? "Menunggu diambil"
+                                : loan.status === "dipinjam"
+                                  ? loan.isOverdue
+                                    ? "Terlambat"
+                                    : "Dipinjam"
+                                  : loan.status === "dikembalikan"
+                                    ? "Dikembalikan"
+                                    : loan.status}
                             </b>
                           </div>
                         </div>
@@ -1136,7 +1155,7 @@ function Dashboard({
                   </div>
                 ) : (
                   <div className="dashboard-empty">
-                    <p>Belum ada pinjaman yang tercatat di akunmu.</p>
+                    <p>Belum ada pinjaman atau permintaan pengambilan di akunmu.</p>
                     <button onClick={() => onNavigate("home")}>
                       Jelajahi katalog <Icon name="arrow" size={16} />
                     </button>
@@ -1721,6 +1740,8 @@ export default function App() {
       )
       setPickupCode(result.code)
       setPickupBookedId(book.id)
+      // Muat ulang daftar pinjaman supaya permintaan + kode muncul di akun.
+      setDashboardReloadKey((key) => key + 1)
       // Ringkasan Rak Saya tidak berubah: buku yang diminta tidak masuk rak.
     } catch (requestError) {
       showToast(
