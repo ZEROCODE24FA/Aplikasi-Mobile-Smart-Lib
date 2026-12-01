@@ -13,6 +13,7 @@ import { createFineRoutes } from "./admin-fines.js"
 import { createDashboardRoutes } from "./admin-dashboard.js"
 import { createUserRoutes } from "./user-routes.js"
 import { expireStalePickups, HOLDING_STATUSES_SQL } from "./pickups.js"
+import { getDbConfig } from "./db-config.js"
 
 const app = express()
 const port = Number(process.env.PORT || 3001)
@@ -28,16 +29,10 @@ if (!jwtSecret || jwtSecret.length < 32 || jwtSecret.startsWith("replace-")) {
   )
 }
 
-const pool = mysql.createPool({
-  host: process.env.MYSQL_HOST || "localhost",
-  port: Number(process.env.MYSQL_PORT || 3306),
-  database: process.env.MYSQL_DATABASE || "smartlib_uns",
-  user: process.env.MYSQL_USER || "root",
-  password: process.env.MYSQL_PASSWORD || "",
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0,
-})
+const pool = mysql.createPool(getDbConfig())
+
+// Di Vercel, request melewati proxy. Tanpa ini rate limit membaca IP yang salah.
+if (process.env.VERCEL) app.set("trust proxy", 1)
 
 app.use(helmet())
 app.use(express.json({ limit: "16kb" }))
@@ -339,14 +334,20 @@ app.use((error, _request, response, next) => {
   response.status(500).json({ message: "Terjadi kesalahan pada server." })
 })
 
-try {
-  await pool.query("SELECT 1")
+// Vercel menjalankan app ini sebagai serverless function lewat api/index.js,
+// jadi tidak boleh memanggil app.listen() di sana.
+export default app
 
-  app.listen(port, () => {
-    console.log(`SmartLib API berjalan di http://localhost:${port}`)
-  })
-} catch (error) {
-  console.error("Tidak dapat terhubung ke MySQL:", error.message)
-  await pool.end()
-  process.exitCode = 1
+if (!process.env.VERCEL) {
+  try {
+    await pool.query("SELECT 1")
+
+    app.listen(port, () => {
+      console.log(`SmartLib API berjalan di http://localhost:${port}`)
+    })
+  } catch (error) {
+    console.error("Tidak dapat terhubung ke MySQL:", error.message)
+    await pool.end()
+    process.exitCode = 1
+  }
 }

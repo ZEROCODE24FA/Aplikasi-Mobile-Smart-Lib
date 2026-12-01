@@ -9,6 +9,7 @@ import "dotenv/config"
 import bcrypt from "bcryptjs"
 import mysql from "mysql2/promise"
 import readline from "node:readline"
+import { getDbConfig } from "./db-config.js"
 
 const [fullName, rawEmail] = process.argv.slice(2)
 const email = (rawEmail || "").trim().toLowerCase()
@@ -55,13 +56,7 @@ if (password.length < 8) {
   process.exit(1)
 }
 
-const pool = mysql.createPool({
-  host: process.env.MYSQL_HOST || "localhost",
-  port: Number(process.env.MYSQL_PORT || 3306),
-  database: process.env.MYSQL_DATABASE || "smartlib_uns",
-  user: process.env.MYSQL_USER || "root",
-  password: process.env.MYSQL_PASSWORD || "",
-})
+const pool = mysql.createPool(getDbConfig())
 
 try {
   const hash = await bcrypt.hash(password, 12)
