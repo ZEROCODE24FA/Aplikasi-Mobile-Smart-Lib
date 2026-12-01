@@ -468,7 +468,7 @@ function PdfDocumentReader({
   onError,
 }: {
   src: string
-  onComplete: () => void
+  onComplete: (totalPages?: number) => void
   onError: (message: string) => void
 }) {
   const scrollContainer = useRef<HTMLDivElement | null>(null)
@@ -522,7 +522,7 @@ function PdfDocumentReader({
       element.scrollHeight - element.scrollTop - element.clientHeight <= 48
     ) {
       completed.current = true
-      onComplete()
+      onComplete(pdf?.numPages)
     }
   }
 
@@ -1345,20 +1345,37 @@ export default function App() {
   const [readerLoading, setReaderLoading] = useState(false)
   const [readerError, setReaderError] = useState("")
 
-  function markBookAsRead(bookId: number) {
-    if (readBookIds.includes(bookId)) return
-
-    const nextReadBookIds = [...readBookIds, bookId]
-    try {
-      localStorage.setItem(
-        "smartlib-read-books",
-        JSON.stringify(nextReadBookIds),
-      )
-    } catch (error) {
-      console.error("Status baca tidak dapat disimpan.", error)
-      setToast("Status baca hanya tersimpan selama halaman ini terbuka.")
+  function markBookAsRead(bookId: number, totalPages?: number) {
+    if (!readBookIds.includes(bookId)) {
+      const nextReadBookIds = [...readBookIds, bookId]
+      try {
+        localStorage.setItem(
+          "smartlib-read-books",
+          JSON.stringify(nextReadBookIds),
+        )
+      } catch (error) {
+        console.error("Status baca tidak dapat disimpan.", error)
+        setToast("Status baca hanya tersimpan selama halaman ini terbuka.")
+      }
+      setReadBookIds(nextReadBookIds)
     }
-    setReadBookIds(nextReadBookIds)
+
+    if (authToken) {
+      void fetch(`/api/user/reading-progress/${bookId}`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          currentPage: totalPages ?? 1,
+          ...(totalPages ? { totalPages } : {}),
+          isCompleted: true,
+        }),
+      }).catch(() => {
+        /* fallback lokal tetap tersimpan bila server gagal */
+      })
+    }
   }
 
   useEffect(() => {
@@ -1585,6 +1602,7 @@ export default function App() {
       setMemberProfile(null)
       setMemberLoans([])
       setSaved([])
+      setReadBookIds([])
       setDashboardError("")
       setDashboardLoading(false)
       return
@@ -1605,14 +1623,18 @@ export default function App() {
             headers,
             signal: controller.signal,
           }),
+          fetch("/api/user/reading-progress", {
+            headers,
+            signal: controller.signal,
+          }),
         ])
-        const [profileResult, loansResult, savedResult] = await Promise.all(
-          responses.map((response) => response.json()),
-        )
+        const [profileResult, loansResult, savedResult, progressResult] =
+          await Promise.all(responses.map((response) => response.json()))
 
         if (responses.some((response) => response.status === 401)) {
           localStorage.removeItem("smartlib-token")
           sessionStorage.removeItem("smartlib-token")
+          localStorage.removeItem("smartlib-read-books")
           clearSearchHistory()
           setQuery("")
           setAuthToken("")
@@ -1623,9 +1645,12 @@ export default function App() {
           (response) => !response.ok,
         )
         if (failedResponseIndex >= 0) {
-          const result = [profileResult, loansResult, savedResult][
-            failedResponseIndex
-          ]
+          const result = [
+            profileResult,
+            loansResult,
+            savedResult,
+            progressResult,
+          ][failedResponseIndex]
           throw new Error(result.message || "Data akun tidak dapat dimuat.")
         }
 
@@ -1633,6 +1658,17 @@ export default function App() {
         setMemberProfile(profileResult.user)
         setMemberLoans(loansResult.loans)
         setSaved(savedResult.books.map((book: CatalogBook) => book.id))
+        if (Array.isArray(progressResult.readBookIds)) {
+          setReadBookIds(progressResult.readBookIds)
+          try {
+            localStorage.setItem(
+              "smartlib-read-books",
+              JSON.stringify(progressResult.readBookIds),
+            )
+          } catch {
+            /* abaikan bila localStorage penuh */
+          }
+        }
       } catch (requestError) {
         if (
           active &&
@@ -1947,7 +1983,7 @@ export default function App() {
         {readerUrl && (
           <PdfDocumentReader
             src={readerUrl}
-            onComplete={() => markBookAsRead(readerId)}
+            onComplete={(totalPages) => markBookAsRead(readerId, totalPages)}
             onError={setReaderError}
           />
         )}
@@ -2484,6 +2520,7 @@ export default function App() {
                 onClick={() => {
                   localStorage.removeItem("smartlib-token")
                   sessionStorage.removeItem("smartlib-token")
+                  localStorage.removeItem("smartlib-read-books")
                   clearSearchHistory()
                   setQuery("")
                   setAuthToken("")
@@ -2551,6 +2588,7 @@ export default function App() {
           onSignOut={() => {
             localStorage.removeItem("smartlib-token")
             sessionStorage.removeItem("smartlib-token")
+            localStorage.removeItem("smartlib-read-books")
             clearSearchHistory()
             setQuery("")
             setAuthToken("")
@@ -2605,35 +2643,39 @@ export default function App() {
                   </span>
                 </a>
               </div>
+              {(() => {
+                const heroBooks = books.length ? books : covers
+                const slideIndex = heroSlide % heroBooks.length
+                return (
               <div className="hero-showcase" aria-label="Buku populer">
                 <span className="trend-label">
-                  Populer minggu ini <b>06</b>
+                  Populer minggu ini <b>{String(heroBooks.length).padStart(2, "0")}</b>
                 </span>
                 <div className="hero-covers">
                   <div className="hero-book hero-book-left">
-                    <BookCover book={covers[(heroSlide + 1) % covers.length]} />
+                    <BookCover book={heroBooks[(slideIndex + 1) % heroBooks.length]} />
                   </div>
                   <div className="hero-book hero-book-center">
-                    <BookCover book={covers[heroSlide % covers.length]} />
+                    <BookCover book={heroBooks[slideIndex]} />
                   </div>
                   <div className="hero-book hero-book-right">
                     <BookCover
-                      book={covers[(heroSlide + 4) % covers.length]}
+                      book={heroBooks[(slideIndex + 4) % heroBooks.length]}
                     />
                   </div>
                 </div>
                 <div className="carousel-meta">
-                  <span>{String(heroSlide + 1).padStart(2, "0")}</span>
+                  <span>{String(slideIndex + 1).padStart(2, "0")}</span>
                   <div className="carousel-line">
                     <i />
                   </div>
-                  <span>{String(covers.length).padStart(2, "0")}</span>
+                  <span>{String(heroBooks.length).padStart(2, "0")}</span>
                   <div className="carousel-buttons">
                     <button
                       aria-label="Buku sebelumnya"
                       onClick={() =>
                         setHeroSlide(
-                          (slide) => (slide - 1 + covers.length) % covers.length,
+                          (slide) => (slide - 1 + heroBooks.length) % heroBooks.length,
                         )
                       }
                     >
@@ -2642,7 +2684,7 @@ export default function App() {
                     <button
                       aria-label="Buku berikutnya"
                       onClick={() =>
-                        setHeroSlide((slide) => (slide + 1) % covers.length)
+                        setHeroSlide((slide) => (slide + 1) % heroBooks.length)
                       }
                     >
                       →
@@ -2650,6 +2692,8 @@ export default function App() {
                   </div>
                 </div>
               </div>
+                )
+              })()}
               <div className="hero-index">
                 SL
                 <br />

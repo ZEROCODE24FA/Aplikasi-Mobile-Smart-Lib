@@ -13,6 +13,7 @@ import {
   listBooks,
   listLoans,
   removeBook,
+  uploadBookPdf,
 } from "../data";
 import Modal from "./Modal";
 import { Empty, Icon, PageHead } from "./ui";
@@ -114,11 +115,36 @@ export default function BooksPage() {
     }
   }
 
-  async function handleCreate(input: NewBook) {
+  async function handleCreate(input: NewBook, pdfFile: File | null) {
     const created = await createBook(input);
-    setBooks((prev) => [...(prev ?? []), created]);
+    let savedBook = created;
+    let pdfUploadError = "";
+
+    if (pdfFile && created.format === "Buku Elektronik") {
+      try {
+        await uploadBookPdf(created.id, pdfFile);
+        savedBook = { ...created, hasPdf: true };
+      } catch (error) {
+        pdfUploadError =
+          error instanceof Error
+            ? error.message
+            : "PDF gagal diunggah. Coba unggah ulang dari tabel buku.";
+      }
+    }
+
+    setBooks((prev) => [...(prev ?? []), savedBook]);
     setAdding(false);
-    setNotice({ kind: "ok", text: `“${cleanTitle(created.title)}” berhasil ditambahkan.` });
+    if (pdfUploadError) {
+      setNotice({
+        kind: "err",
+        text: `“${cleanTitle(savedBook.title)}” ditambahkan, tetapi upload PDF gagal: ${pdfUploadError}`,
+      });
+    } else {
+      setNotice({
+        kind: "ok",
+        text: `“${cleanTitle(savedBook.title)}” berhasil ditambahkan${savedBook.hasPdf ? " beserta PDF-nya" : ""}.`,
+      });
+    }
   }
 
   async function handleDelete() {
@@ -306,7 +332,23 @@ export default function BooksPage() {
                       <td className="act">
                         <div className="dash-book-actions">
                           {b.format === "Buku Elektronik" && (
-                            <LocalPdfPicker bookTitle={cleanTitle(b.title)} />
+                            <LocalPdfPicker
+                              bookId={b.id}
+                              hasPdf={b.hasPdf}
+                              bookTitle={cleanTitle(b.title)}
+                              onUploaded={() => {
+                                setBooks((prev) =>
+                                  (prev ?? []).map((item) =>
+                                    item.id === b.id ? { ...item, hasPdf: true } : item,
+                                  ),
+                                );
+                                setNotice({
+                                  kind: "ok",
+                                  text: `PDF untuk “${cleanTitle(b.title)}” berhasil disimpan ke database.`,
+                                });
+                              }}
+                              onError={(msg) => setNotice({ kind: "err", text: msg })}
+                            />
                           )}
                           <button
                             className="dash-iconbtn dash-iconbtn--danger"
@@ -395,10 +437,11 @@ function AddBookModal({
   initialForm,
 }: {
   onClose: () => void;
-  onSave: (input: NewBook) => Promise<void>;
+  onSave: (input: NewBook, pdfFile: File | null) => Promise<void>;
   initialForm: typeof EMPTY_FORM;
 }) {
   const [form, setForm] = useState(initialForm);
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
@@ -435,16 +478,19 @@ function AddBookModal({
 
     setSaving(true);
     try {
-      await onSave({
-        title: form.title.trim(),
-        author: form.author.trim(),
-        genre: form.genre.trim(),
-        rating: Math.round(Number(form.rating) * 10) / 10,
-        format: form.format as NewBook["format"],
-        stock: form.format === "Fisik" ? Number(form.stock) : 0,
-        coverClass: form.coverClass,
-        synopsis: form.synopsis.trim(),
-      });
+      await onSave(
+        {
+          title: form.title.trim(),
+          author: form.author.trim(),
+          genre: form.genre.trim(),
+          rating: Math.round(Number(form.rating) * 10) / 10,
+          format: form.format as NewBook["format"],
+          stock: form.format === "Fisik" ? Number(form.stock) : 0,
+          coverClass: form.coverClass,
+          synopsis: form.synopsis.trim(),
+        },
+        form.format === "Buku Elektronik" ? pdfFile : null,
+      );
     } catch {
       setErrors({ form: "Gagal menyimpan buku. Coba lagi." });
       setSaving(false);
@@ -539,11 +585,13 @@ function AddBookModal({
         {form.format === "Buku Elektronik" && (
           <div className="dash-field">
             <span className="adm-label">PDF E-Book</span>
-            <LocalPdfPicker bookTitle={form.title.trim() || "E-Book"} />
+            <LocalPdfPicker
+              bookTitle={form.title.trim() || "E-Book"}
+              onFileSelect={setPdfFile}
+            />
             <p className="dash-field__hint">
-              File yang dipilih hanya untuk pratinjau di browser ini. File
-              belum tersimpan untuk anggota sampai layanan upload server
-              tersedia.
+              File PDF (maks. 15 MB) akan langsung diunggah dan disimpan ke
+              database saat buku disimpan.
             </p>
           </div>
         )}
@@ -580,10 +628,25 @@ function AddBookModal({
   );
 }
 
-function LocalPdfPicker({ bookTitle }: { bookTitle: string }) {
+function LocalPdfPicker({
+  bookId,
+  hasPdf,
+  bookTitle,
+  onFileSelect,
+  onUploaded,
+  onError,
+}: {
+  bookId?: number;
+  hasPdf?: boolean;
+  bookTitle: string;
+  onFileSelect?: (file: File | null) => void;
+  onUploaded?: () => void;
+  onError?: (message: string) => void;
+}) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -597,7 +660,7 @@ function LocalPdfPicker({ bookTitle }: { bookTitle: string }) {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const selected = event.target.files?.[0] ?? null;
     event.target.value = "";
     setError("");
@@ -608,11 +671,34 @@ function LocalPdfPicker({ bookTitle }: { bookTitle: string }) {
       !selected.name.toLowerCase().endsWith(".pdf")
     ) {
       setFile(null);
+      onFileSelect?.(null);
       setError("Pilih berkas dengan format PDF.");
+      return;
+    }
+    if (selected.size > 15 * 1024 * 1024) {
+      setFile(null);
+      onFileSelect?.(null);
+      setError("Ukuran file PDF maksimal 15 MB.");
       return;
     }
 
     setFile(selected);
+    onFileSelect?.(selected);
+
+    if (bookId !== undefined) {
+      setUploading(true);
+      try {
+        await uploadBookPdf(bookId, selected);
+        onUploaded?.();
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "Gagal mengunggah PDF ke server.";
+        setError(message);
+        onError?.(message);
+      } finally {
+        setUploading(false);
+      }
+    }
   }
 
   return (
@@ -628,9 +714,14 @@ function LocalPdfPicker({ bookTitle }: { bookTitle: string }) {
       <button
         type="button"
         className="dash-btn dash-btn--upload"
+        disabled={uploading}
         onClick={() => inputRef.current?.click()}
       >
-        {file ? "Ganti PDF" : "Tambah PDF"}
+        {uploading
+          ? "Mengunggah…"
+          : file || hasPdf
+            ? "Ganti PDF"
+            : "Tambah PDF"}
       </button>
       {file && (
         <div className="dash-pdf-picker__file" role="status">
@@ -641,8 +732,19 @@ function LocalPdfPicker({ bookTitle }: { bookTitle: string }) {
             </a>
           )}
           <small>
-            Hanya pratinjau lokal; berkas belum tersimpan untuk anggota.
+            {bookId !== undefined
+              ? uploading
+                ? "Sedang menyimpan PDF ke database..."
+                : error
+                  ? "Upload gagal, coba pilih ulang."
+                  : "PDF tersimpan di database untuk dibaca anggota."
+              : "Siap diunggah saat buku disimpan."}
           </small>
+        </div>
+      )}
+      {!file && hasPdf && (
+        <div className="dash-pdf-picker__file" role="status">
+          <small>PDF tersedia di database.</small>
         </div>
       )}
       {error && <span className="dash-field__err">{error}</span>}

@@ -275,6 +275,38 @@ export async function removeBook(id: number): Promise<void> {
   );
 }
 
+export async function uploadBookPdf(
+  id: number,
+  file: File
+): Promise<{ bookId: number; hasPdf: boolean; sizeBytes: number }> {
+  return adminFetch<{ bookId: number; hasPdf: boolean; sizeBytes: number }>(
+    `/api/admin/books/${id}/pdf`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/pdf" },
+      body: file,
+    }
+  );
+}
+
+export async function removeBookPdf(id: number): Promise<void> {
+  await adminFetch(`/api/admin/books/${id}/pdf`, { method: "DELETE" });
+}
+
+export type AdminDashboardStats = {
+  totalBooks: number;
+  totalUsers: number;
+  activeLoans: number;
+  pendingPickups: number;
+  overdueLoans: number;
+  unpaidFines: number;
+  totalUnpaidAmount: number;
+};
+
+export async function getDashboardStats(): Promise<AdminDashboardStats> {
+  return adminFetch<AdminDashboardStats>("/api/admin/dashboard");
+}
+
 // =====================================================
 // LOANS
 // =====================================================

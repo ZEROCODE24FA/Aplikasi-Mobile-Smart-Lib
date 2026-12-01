@@ -1,20 +1,28 @@
 import { useEffect, useState } from "react";
-import { Book, Loan, daysLate, daysUntil, formatDate, listBooks, listLoans } from "../data";
+import {
+  AdminDashboardStats,
+  Loan,
+  daysLate,
+  daysUntil,
+  formatDate,
+  getDashboardStats,
+  listLoans,
+} from "../data";
 import { StatusBadge } from "./LoansPage";
 import { Empty, Icon, IconName, PageHead } from "./ui";
 
 export default function OverviewPage({ go }: { go: (page: string) => void }) {
-  const [books, setBooks] = useState<Book[] | null>(null);
+  const [summary, setSummary] = useState<AdminDashboardStats | null>(null);
   const [loans, setLoans] = useState<Loan[] | null>(null);
 
   useEffect(() => {
-    Promise.all([listBooks(), listLoans()]).then(([b, l]) => {
-      setBooks(b);
+    Promise.all([getDashboardStats(), listLoans()]).then(([s, l]) => {
+      setSummary(s);
       setLoans(l);
     });
   }, []);
 
-  const ready = books && loans;
+  const ready = summary && loans;
   const late = (loans ?? []).filter((l) => daysLate(l.dueAt) > 0);
   const soon = (loans ?? []).filter((l) => {
     const d = daysUntil(l.dueAt);
@@ -22,9 +30,9 @@ export default function OverviewPage({ go }: { go: (page: string) => void }) {
   });
 
   const stats: { label: string; value: number | string; icon: IconName; tone: string; to: string }[] = [
-    { label: "Judul buku", value: ready ? books.length : "–", icon: "book", tone: "blue", to: "buku" },
-    { label: "Sedang dipinjam", value: ready ? loans.length : "–", icon: "loan", tone: "blue", to: "peminjaman" },
-    { label: "Terlambat", value: ready ? late.length : "–", icon: "alert", tone: "red", to: "terlambat" },
+    { label: "Judul buku", value: ready ? summary.totalBooks : "–", icon: "book", tone: "blue", to: "buku" },
+    { label: "Sedang dipinjam", value: ready ? summary.activeLoans : "–", icon: "loan", tone: "blue", to: "peminjaman" },
+    { label: "Terlambat", value: ready ? summary.overdueLoans : "–", icon: "alert", tone: "red", to: "terlambat" },
     { label: "Jatuh tempo ≤ 3 hari", value: ready ? soon.length : "–", icon: "check", tone: "amber", to: "peminjaman-segera" },
   ];
 
