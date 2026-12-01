@@ -36,6 +36,9 @@ export function getDbConfig(overrides = {}) {
     user: process.env.MYSQL_USER || "root",
     password: process.env.MYSQL_PASSWORD || "",
     ...(ssl ? { ssl } : {}),
+    // Kembalikan kolom DATE sebagai string "YYYY-MM-DD" agar tidak bergeser
+    // akibat konversi zona waktu antara MySQL, Node lokal (WIB), dan Vercel (UTC).
+    dateStrings: ["DATE"],
     waitForConnections: true,
     // Setiap instance serverless Vercel membuat pool sendiri, jadi dibuat kecil
     // agar batas koneksi database cloud tidak cepat habis.
