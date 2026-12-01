@@ -94,32 +94,36 @@ app.get("/api/books", async (_request, response, next) => {
         ORDER BY b.id`,
     )
 
-    const books = rows.map((book) => ({
-      id: book.id,
-      title: book.title,
-      author: book.author,
-      genre: book.genre,
-      rating: Number(book.rating).toFixed(1),
-      type: book.format,
-      className: book.cover_class,
-      synopsis: book.synopsis || "",
-      hasPdf: Boolean(book.has_pdf),
-      // Stok hanya berlaku untuk buku fisik; E-Book tidak punya stok.
-      ...(book.format === "Fisik"
-        ? {
-            stock: Number(book.stock),
-            activeLoans: Number(book.active_loans),
-            available: Math.max(
-              Number(book.stock) - Number(book.active_loans),
-              0,
-            ),
-          }
-        : {}),
-      action:
-        book.format === "Fisik"
-          ? "Lihat detail"
-          : "Baca E-Book",
-    }))
+    const books = rows.map((book) => {
+      const normalizedType =
+        book.format === "Buku Elektronik" ? "E-Book" : book.format
+      return {
+        id: book.id,
+        title: book.title,
+        author: book.author,
+        genre: book.genre,
+        rating: Number(book.rating).toFixed(1),
+        type: normalizedType,
+        className: book.cover_class,
+        synopsis: book.synopsis || "",
+        hasPdf: Boolean(book.has_pdf),
+        // Stok hanya berlaku untuk buku fisik; E-Book tidak punya stok.
+        ...(normalizedType === "Fisik"
+          ? {
+              stock: Number(book.stock),
+              activeLoans: Number(book.active_loans),
+              available: Math.max(
+                Number(book.stock) - Number(book.active_loans),
+                0,
+              ),
+            }
+          : {}),
+        action:
+          normalizedType === "Fisik"
+            ? "Lihat detail"
+            : "Baca E-Book",
+      }
+    })
 
     response.json({ books })
   } catch (error) {
@@ -180,7 +184,7 @@ app.get("/api/books/:id/pdf", requireUser, async (request, response, next) => {
       return response.status(404).json({ message: "Buku tidak ditemukan." })
     }
 
-    if (book.format !== "E-Book") {
+    if (book.format !== "E-Book" && book.format !== "Buku Elektronik") {
       return response
         .status(400)
         .json({ message: "PDF hanya tersedia untuk kategori E-Book." })

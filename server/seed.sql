@@ -18,19 +18,20 @@ UPDATE books SET stock = 3 WHERE stock < 3;
 -- Hash bcrypt dengan cost 12:
 INSERT INTO users (full_name, email, library_card, phone, password_hash)
 VALUES
-  ('Rina Maharani', 'rina@mahasiswa.uns.ac.id', 'UNS-2301001', '081234567801', '$2a$12$Z2K7b6f3bS0zX0k8Zf0Mle1eZ0bB7S3x0l9K2c8n1Z1e3a4b5c6d7'),
-  ('Dimas Prakoso', 'dimas@mahasiswa.uns.ac.id', 'UNS-2301002', '081234567802', '$2a$12$Z2K7b6f3bS0zX0k8Zf0Mle1eZ0bB7S3x0l9K2c8n1Z1e3a4b5c6d7'),
-  ('Salsabila Putri', 'salsa@mahasiswa.uns.ac.id', 'UNS-2301003', '081234567803', '$2a$12$Z2K7b6f3bS0zX0k8Zf0Mle1eZ0bB7S3x0l9K2c8n1Z1e3a4b5c6d7'),
-  ('Kevin Aditya', 'kevin@mahasiswa.uns.ac.id', 'UNS-2301004', '081234567804', '$2a$12$Z2K7b6f3bS0zX0k8Zf0Mle1eZ0bB7S3x0l9K2c8n1Z1e3a4b5c6d7'),
-  ('Nadia Safitri', 'nadia@mahasiswa.uns.ac.id', 'UNS-2301005', '081234567805', '$2a$12$Z2K7b6f3bS0zX0k8Zf0Mle1eZ0bB7S3x0l9K2c8n1Z1e3a4b5c6d7')
+  ('Rina Maharani', 'rina@mahasiswa.uns.ac.id', 'UNS-2301001', '081234567801', '$2b$12$aLcLdzycOFo3p6WuMkNo4.uAjMvwsWaaGeEyW.JzGvxqfgcekWt3O'),
+  ('Dimas Prakoso', 'dimas@mahasiswa.uns.ac.id', 'UNS-2301002', '081234567802', '$2b$12$aLcLdzycOFo3p6WuMkNo4.uAjMvwsWaaGeEyW.JzGvxqfgcekWt3O'),
+  ('Salsabila Putri', 'salsa@mahasiswa.uns.ac.id', 'UNS-2301003', '081234567803', '$2b$12$aLcLdzycOFo3p6WuMkNo4.uAjMvwsWaaGeEyW.JzGvxqfgcekWt3O'),
+  ('Kevin Aditya', 'kevin@mahasiswa.uns.ac.id', 'UNS-2301004', '081234567804', '$2b$12$aLcLdzycOFo3p6WuMkNo4.uAjMvwsWaaGeEyW.JzGvxqfgcekWt3O'),
+  ('Nadia Safitri', 'nadia@mahasiswa.uns.ac.id', 'UNS-2301005', '081234567805', '$2b$12$aLcLdzycOFo3p6WuMkNo4.uAjMvwsWaaGeEyW.JzGvxqfgcekWt3O')
 ON DUPLICATE KEY UPDATE 
   full_name = VALUES(full_name),
-  phone = VALUES(phone);
+  phone = VALUES(phone),
+  password_hash = VALUES(password_hash);
 
 -- 3. Pastikan ada minimal 1 admin agar relasi fk_loans_admin valid
 -- Kata sandi default untuk akun admin ini: "admin123"
 INSERT INTO admins (id, full_name, email, password_hash, is_active)
-VALUES (1, 'Admin Perpustakaan', 'admin@uns.ac.id', '$2a$12$Z2K7b6f3bS0zX0k8Zf0Mle1eZ0bB7S3x0l9K2c8n1Z1e3a4b5c6d7', 1)
+VALUES (1, 'Admin Perpustakaan', 'admin@uns.ac.id', '$2b$12$BzuGqsoDvUWAOWqaMbI2q.xUGjiqmdRaQr2MgbdZiA0PzbB2GHOAG', 1)
 ON DUPLICATE KEY UPDATE id = id;
 
 -- 4. Data contoh peminjaman (loans)

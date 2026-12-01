@@ -18,42 +18,12 @@
 // =====================================================
 
 import express from "express"
+import { addDays, daysDiff, todayString, toDateString } from "./date-utils.js"
 import { expireStalePickups, HOLDING_STATUSES_SQL, pickupCode } from "./pickups.js"
 
 // Konstanta bisnis — ubah di sini kalau aturannya berubah
 const LOAN_DURATION_DAYS = 14      // Lama peminjaman default (hari)
 const FINE_PER_DAY       = 1000    // Denda per hari keterlambatan (Rupiah)
-
-// Helper: konversi DATE dari MySQL ke string "YYYY-MM-DD"
-function toDateString(value) {
-  if (!value) return null
-  if (typeof value === "string") return value.slice(0, 10)
-  if (value instanceof Date) return value.toISOString().slice(0, 10)
-  return String(value)
-}
-
-// Helper: hitung tanggal hari ini sebagai "YYYY-MM-DD"
-function todayString() {
-  const now = new Date()
-  const y = now.getFullYear()
-  const m = String(now.getMonth() + 1).padStart(2, "0")
-  const d = String(now.getDate()).padStart(2, "0")
-  return `${y}-${m}-${d}`
-}
-
-// Helper: tambah N hari ke tanggal
-function addDays(dateStr, days) {
-  const date = new Date(dateStr + "T00:00:00")
-  date.setDate(date.getDate() + days)
-  return toDateString(date)
-}
-
-// Helper: hitung selisih hari (positif = terlambat)
-function daysDiff(dateA, dateB) {
-  const a = new Date(dateA + "T00:00:00")
-  const b = new Date(dateB + "T00:00:00")
-  return Math.round((a.getTime() - b.getTime()) / 86400000)
-}
 
 export function createLoanRoutes({ pool, requireAdmin }) {
   const router = express.Router()

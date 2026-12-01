@@ -11,14 +11,7 @@
 // =====================================================
 
 import express from "express"
-
-// Helper: konversi DATE dari MySQL ke string "YYYY-MM-DD"
-function toDateString(value) {
-  if (!value) return null
-  if (typeof value === "string") return value.slice(0, 10)
-  if (value instanceof Date) return value.toISOString().slice(0, 10)
-  return String(value)
-}
+import { daysDiff, todayString, toDateString } from "./date-utils.js"
 
 export function createFineRoutes({ pool, requireAdmin }) {
   const router = express.Router()
@@ -96,9 +89,7 @@ export function createFineRoutes({ pool, requireAdmin }) {
           // Hitung hari keterlambatan dari data tanggal
           let daysLate = 0
           if (dueAt && returnedAt) {
-            const due = new Date(dueAt + "T00:00:00")
-            const ret = new Date(returnedAt + "T00:00:00")
-            daysLate = Math.max(0, Math.round((ret - due) / 86400000))
+            daysLate = Math.max(0, daysDiff(returnedAt, dueAt))
           }
 
           return {
@@ -149,7 +140,7 @@ export function createFineRoutes({ pool, requireAdmin }) {
       }
 
       // Update status
-      const today = new Date().toISOString().slice(0, 10)
+      const today = todayString()
       await pool.execute(
         "UPDATE fines SET status = 'lunas', paid_at = ? WHERE id = ?",
         [today, fineId],

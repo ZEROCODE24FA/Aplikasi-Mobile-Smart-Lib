@@ -5,15 +5,19 @@
 // Endpoint:
 //   GET    /api/user/me
 //   GET    /api/user/loans
+//   POST   /api/user/pickup-requests
 //   GET    /api/user/saved-books
 //   POST   /api/user/saved-books
 //   DELETE /api/user/saved-books/:bookId
+//   GET    /api/user/reading-progress
+//   PUT    /api/user/reading-progress/:bookId
 //
 // Seluruh endpoint dilindungi middleware requireUser.
 // =====================================================
 
 import express from "express"
 import jwt from "jsonwebtoken"
+import { daysDiff, todayString, toDateString } from "./date-utils.js"
 import {
   expireStalePickups,
   HOLDING_STATUSES_SQL,
@@ -21,21 +25,6 @@ import {
   pickupDeadline,
   toSqlDateTime,
 } from "./pickups.js"
-
-// Helper: konversi DATE MySQL menjadi string YYYY-MM-DD
-function toDateString(value) {
-  if (!value) return null
-
-  if (typeof value === "string") {
-    return value.slice(0, 10)
-  }
-
-  if (value instanceof Date) {
-    return value.toISOString().slice(0, 10)
-  }
-
-  return String(value)
-}
 
 export function createUserRoutes({ pool, jwtSecret, userAudience }) {
   const router = express.Router()
@@ -158,7 +147,7 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
   router.get("/loans", requireUser, async (request, response, next) => {
     try {
       const userId = request.user.id
-      const today = new Date().toISOString().slice(0, 10)
+      const today = todayString()
 
       // Permintaan yang lewat batas otomatis kedaluwarsa.
       await expireStalePickups(pool)
@@ -205,11 +194,7 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
         let isOverdue = false
 
         if (r.status === "dipinjam" && dueAt) {
-          const diffDays = Math.round(
-            (new Date(dueAt + "T00:00:00") -
-              new Date(today + "T00:00:00")) /
-              86400000,
-          )
+          const diffDays = daysDiff(dueAt, today)
 
           if (diffDays < 0) {
             dueLabel = `Terlambat ${Math.abs(diffDays)} hari`
@@ -240,7 +225,7 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
             title: r.title,
             author: r.author,
             genre: r.genre,
-            type: r.format,
+            type: r.format === "Buku Elektronik" ? "E-Book" : r.format,
             className: r.cover_class,
           },
           fine: r.fine_id
@@ -406,7 +391,7 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
           author: book.author,
           genre: book.genre,
           rating: Number(book.rating).toFixed(1),
-          type: book.format,
+          type: book.format === "Buku Elektronik" ? "E-Book" : book.format,
           className: book.cover_class,
           synopsis: book.synopsis || "",
           hasPdf: Boolean(book.has_pdf),
@@ -504,6 +489,143 @@ export function createUserRoutes({ pool, jwtSecret, userAudience }) {
         response.json({
           saved: false,
           message: "Buku telah dihapus dari rak.",
+        })
+      } catch (error) {
+        next(error)
+      }
+    },
+  )
+
+  // ===================================================
+  // GET /api/user/reading-progress
+  // Mengambil daftar progres baca & status selesai baca E-Book anggota.
+  // ===================================================
+
+  router.get(
+    "/reading-progress",
+    requireUser,
+    async (request, response, next) => {
+      try {
+        const [rows] = await pool.execute(
+          `SELECT rp.book_id, rp.current_page, rp.total_pages,
+                  rp.is_completed, rp.last_read_at
+           FROM reading_progress rp
+           WHERE rp.user_id = ?
+           ORDER BY rp.last_read_at DESC`,
+          [request.user.id],
+        )
+
+        const progress = rows.map((row) => ({
+          bookId: Number(row.book_id),
+          currentPage: Number(row.current_page),
+          totalPages: row.total_pages !== null ? Number(row.total_pages) : null,
+          isCompleted: Boolean(
+            row.is_completed ||
+              (row.total_pages && row.current_page >= row.total_pages),
+          ),
+          lastReadAt: row.last_read_at
+            ? new Date(row.last_read_at).toISOString()
+            : null,
+        }))
+
+        response.json({
+          progress,
+          readBookIds: progress
+            .filter((item) => item.isCompleted)
+            .map((item) => item.bookId),
+        })
+      } catch (error) {
+        next(error)
+      }
+    },
+  )
+
+  // ===================================================
+  // PUT /api/user/reading-progress/:bookId
+  // Menyimpan / memperbarui progres halaman dan status selesai baca E-Book.
+  //
+  // Body (JSON):
+  //   currentPage → halaman terakhir yang dibaca (default 1)
+  //   totalPages  → total halaman (opsional)
+  //   isCompleted → true/false (opsional; otomatis true bila currentPage >= totalPages)
+  // ===================================================
+
+  router.put(
+    "/reading-progress/:bookId",
+    requireUser,
+    async (request, response, next) => {
+      const bookId = Number(request.params.bookId)
+
+      if (!Number.isSafeInteger(bookId) || bookId < 1) {
+        return response.status(400).json({ message: "ID buku tidak valid." })
+      }
+
+      const { currentPage, totalPages, isCompleted } = request.body || {}
+
+      const pageNum = currentPage !== undefined ? Number(currentPage) : 1
+      if (!Number.isInteger(pageNum) || pageNum < 1) {
+        return response.status(400).json({
+          message: "Nomor halaman (currentPage) harus bilangan bulat minimal 1.",
+        })
+      }
+
+      let totalNum = null
+      if (totalPages !== undefined && totalPages !== null) {
+        totalNum = Number(totalPages)
+        if (!Number.isInteger(totalNum) || totalNum < 1) {
+          return response.status(400).json({
+            message: "Total halaman (totalPages) harus bilangan bulat minimal 1.",
+          })
+        }
+      }
+
+      const completedFlag =
+        typeof isCompleted === "boolean"
+          ? isCompleted
+          : totalNum !== null && pageNum >= totalNum
+
+      try {
+        const [books] = await pool.execute(
+          "SELECT id FROM books WHERE id = ? LIMIT 1",
+          [bookId],
+        )
+
+        if (!books[0]) {
+          return response.status(404).json({ message: "Buku tidak ditemukan." })
+        }
+
+        await pool.execute(
+          `INSERT INTO reading_progress
+             (user_id, book_id, current_page, total_pages, is_completed)
+           VALUES (?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             current_page = VALUES(current_page),
+             total_pages  = COALESCE(VALUES(total_pages), total_pages),
+             is_completed = GREATEST(is_completed, VALUES(is_completed))`,
+          [request.user.id, bookId, pageNum, totalNum, completedFlag ? 1 : 0],
+        )
+
+        const [savedRows] = await pool.execute(
+          `SELECT book_id, current_page, total_pages, is_completed, last_read_at
+           FROM reading_progress
+           WHERE user_id = ? AND book_id = ?
+           LIMIT 1`,
+          [request.user.id, bookId],
+        )
+        const saved = savedRows[0]
+
+        response.json({
+          message: "Progres membaca berhasil disimpan.",
+          progress: {
+            bookId: Number(saved.book_id),
+            currentPage: Number(saved.current_page),
+            totalPages:
+              saved.total_pages !== null ? Number(saved.total_pages) : null,
+            isCompleted: Boolean(saved.is_completed),
+            lastReadAt: saved.last_read_at
+              ? new Date(saved.last_read_at).toISOString()
+              : null,
+          },
         })
       } catch (error) {
         next(error)
