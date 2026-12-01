@@ -189,8 +189,12 @@ function toast(msg, err) {
   toast.t = setTimeout(() => (t.className = ""), err ? 6000 : 3500)
 }
 
+// Alamat dasar halaman ini: "" kalau dibuka lokal (http://localhost:3010/),
+// "/dev-console" kalau dibuka online. Semua panggilan API memakai awalan ini.
+const BASE = location.pathname.replace(/\/+$/, "")
+
 async function api(url, body, method) {
-  const res = await fetch(url, {
+  const res = await fetch(BASE + url, {
     method: method || (body === undefined ? "GET" : "POST"),
     headers: { "Content-Type": "application/json", "X-Dev-Console": "1" },
     body: body === undefined ? undefined : JSON.stringify(body),

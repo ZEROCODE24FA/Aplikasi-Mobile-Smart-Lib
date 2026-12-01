@@ -34,6 +34,23 @@ const pool = mysql.createPool(getDbConfig())
 // Di Vercel, request melewati proxy. Tanpa ini rate limit membaca IP yang salah.
 if (process.env.VERCEL) app.set("trust proxy", 1)
 
+// Konsol testing online (/dev-console). Hanya aktif kalau DEV_CONSOLE_ENABLED=true
+// DAN kata sandinya cukup panjang; selain itu rutenya tidak ada sama sekali.
+// Dipasang SEBELUM helmet karena halaman konsol memakai skrip/gaya inline.
+if (process.env.DEV_CONSOLE_ENABLED === "true") {
+  const consolePassword = process.env.DEV_CONSOLE_PASSWORD || ""
+
+  if (consolePassword.length < 12) {
+    console.error(
+      "DEV_CONSOLE_ENABLED=true tetapi DEV_CONSOLE_PASSWORD kurang dari 12 karakter: konsol testing TIDAK diaktifkan.",
+    )
+  } else {
+    const { mountDevConsole } = await import("../dev-tools/console-online.js")
+    mountDevConsole(app, { password: consolePassword, jwtSecret })
+    console.warn("Konsol testing AKTIF di /dev-console. Matikan setelah selesai testing.")
+  }
+}
+
 app.use(helmet())
 app.use(express.json({ limit: "16kb" }))
 
