@@ -34,10 +34,11 @@ Aplikasi perpustakaan dengan frontend React + Vite, API Node.js + Express, dan d
    sudo mariadb < server/migrations/003_saved_books.sql
    ```
 
-   Lalu jalankan migrasi permintaan pengambilan buku fisik (status `menunggu_pengambilan`, batas pengambilan, dan contoh stok):
+   Lalu jalankan migrasi permintaan pengambilan buku fisik (status `menunggu_pengambilan`, batas pengambilan, dan contoh stok) serta progres baca E-Book:
 
    ```bash
    sudo mariadb < server/migrations/004_pickup_requests.sql
+   sudo mariadb < server/migrations/005_reading_progress.sql
    ```
 
    Untuk database lama yang belum memiliki kolom telepon dan data E-Book, jalankan juga migrasi `001_phone_and_ebook_details.sql` sebelum migrasi `002`. Jangan jalankan migrasi `001` pada database baru karena kolom tersebut sudah dibuat oleh skema utama.
