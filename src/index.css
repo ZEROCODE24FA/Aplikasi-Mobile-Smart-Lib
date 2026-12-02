@@ -625,12 +625,27 @@ footer { padding: 80px 6.5% 22px; color: #dbeafe; background: #0f4c81; }
   .format-switch { justify-content: flex-start; flex-wrap: wrap; }
   .book-grid { gap: 45px 12px; }
   .book-card, .book-card-1, .book-card-5 { grid-column: span 12; }
-  .catalog-results .book-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .catalog-results .book-grid {
+    grid-auto-columns: min(74vw, 220px);
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    gap: 14px;
+    overflow-x: auto;
+    padding: 4px 2px 14px;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+  }
+  .catalog-results .book-card { scroll-snap-align: start; }
   .catalog-results .book-info h3 { font-size: 16px; }
   .catalog-total { font-size: 10px; }
   .catalog-pagination { gap: 8px; }
   .catalog-pagination button { padding: 0 8px; }
   .book-visual, .book-card-1 .book-visual, .book-card-5 .book-visual { padding: 8% 22%; }
+  .catalog-results .book-visual,
+  .catalog-results .book-card-1 .book-visual,
+  .catalog-results .book-card-5 .book-visual { padding: 14px 28% 10px; }
+  .catalog-results .book-cover strong { font-size: 16px; }
   .book-info { padding-left: 5%; padding-right: 5%; }
   .shelf-section { padding-left: 5%; padding-right: 5%; }
   .shelf-stat { display: none; }
