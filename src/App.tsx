@@ -2845,7 +2845,10 @@ export default function App() {
                         mengikuti data backend setelah tersedia.
                       </p>
                     )}
-                    <div className="book-grid">
+                    <div
+                      className="book-grid"
+                      key={`${activeGenre}-${digital}-${currentPage}-${query}`}
+                    >
                   {visibleBooks.map((book, index) => (
                     <article
                       className={`book-card book-card-${index + 1}`}
