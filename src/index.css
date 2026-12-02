@@ -30,7 +30,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, [role="button"]:focu
   outline: 3px solid rgba(29,143,225,.28);
   outline-offset: 3px;
 }
-.page-shell { overflow: hidden; min-width: 320px; }
+.page-shell { overflow-x: clip; min-width: 320px; }
 .site-header { position: fixed; z-index: 50; top: 14px; left: 2.5%; width: 95%; height: 66px; display: flex; align-items: center; gap: 34px; padding: 0 20px; color: #1e293b; border: 0; border-bottom: 1px solid #e2e8f0; background: #fff; backdrop-filter: blur(18px); box-shadow: 0 12px 38px rgba(15,76,129,.08); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 19px; letter-spacing: -.4px; white-space: nowrap; }
 .brand-symbol { width: 31px; height: 37px; display: grid; place-items: center; font-family: 'Playfair Display', serif; font-size: 22px; color: white; background: var(--ink-soft); border-radius: 1px 9px 1px 1px; }
@@ -138,6 +138,12 @@ h2 em { color: var(--orange); font-weight: inherit; }
 .book-cover.small strong { font-size: 18px; }
 .book-cover.small .cover-author { font-size: 6px; }
 .cover-midnight { background: radial-gradient(circle at 55% 45%,#705682 0 18%,transparent 19%),linear-gradient(145deg,#2e345d,#11152e 65%); }
+.cover-blue { background: linear-gradient(145deg,#5ca9e8,#174c8d); }
+.cover-green { background: linear-gradient(145deg,#72b889,#205b46); }
+.cover-purple { background: linear-gradient(145deg,#aa82d2,#51326e); }
+.cover-orange { background: linear-gradient(145deg,#f3b05f,#bc542e); }
+.cover-red { background: linear-gradient(145deg,#e78282,#9f2939); }
+.cover-dark { background: linear-gradient(145deg,#687184,#202638); }
 .cover-creative { color: #121212; background: linear-gradient(120deg,transparent 42%,rgba(0,0,0,.08) 43% 44%,transparent 45%),#fff; }
 .cover-grass { background: repeating-linear-gradient(70deg,transparent 0 12px,rgba(255,255,255,.04) 13px 14px),linear-gradient(145deg,#3d765f,#153e38); }
 .cover-vanish { color: #231b35; background: linear-gradient(60deg,transparent 47%,#5e3478 48% 51%,transparent 52%),linear-gradient(140deg,#ec8579 0 50%,#f4b291 51%); }
