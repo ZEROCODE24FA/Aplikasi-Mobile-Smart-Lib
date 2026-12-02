@@ -639,6 +639,7 @@ footer { padding: 80px 6.5% 22px; color: #dbeafe; background: #0f4c81; }
     -webkit-overflow-scrolling: touch;
   }
   .catalog-results .book-card { scroll-snap-align: start; }
+  .catalog-results .book-card:last-child { scroll-snap-align: end; }
   .catalog-results .book-info h3 { font-size: 16px; }
   .catalog-total { font-size: 10px; }
   .catalog-pagination { gap: 8px; }
