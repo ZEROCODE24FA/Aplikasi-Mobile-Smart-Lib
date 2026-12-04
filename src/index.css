@@ -570,9 +570,19 @@ footer { padding: 80px 6.5% 22px; color: #dbeafe; background: #0f4c81; }
   .format-switch { width: 100%; justify-content: flex-end; }
   .book-card, .book-card-1, .book-card-5 { grid-column: span 6; }
   .book-card-1 .book-visual, .book-card-5 .book-visual { padding: 9% 18%; }
-  .catalog-layout { grid-template-columns: 1fr; gap: 20px; }
+  .catalog-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; min-width: 0; }
+  .catalog-layout > * { min-width: 0; max-width: 100%; }
+  .catalog-results { width: 100%; max-width: 100%; }
+  .catalog-results .book-grid { grid-template-columns: minmax(0, 360px); justify-content: center; }
+  .catalog-results .book-card,
+  .catalog-results .book-card-1,
+  .catalog-results .book-card-5 { width: 100%; max-width: 360px; margin-inline: auto; }
+  .catalog-results .book-visual,
+  .catalog-results .book-card-1 .book-visual,
+  .catalog-results .book-card-5 .book-visual { padding: 18px 23% 12px; }
+  .catalog-results .book-cover { max-width: 190px; margin-inline: auto; }
   .category-sidebar { position: static; padding: 0; border-top: 0; }
-  .category-sidebar nav { flex-direction: row; gap: 7px; overflow-x: auto; scrollbar-width: thin; }
+  .category-sidebar nav { width: 100%; max-width: 100%; flex-direction: row; gap: 7px; overflow-x: auto; scrollbar-width: thin; }
   .category-sidebar button { min-height: 36px; flex: 0 0 auto; gap: 8px; padding: 0 10px; border: 1px solid var(--line); background: white; }
   .catalog-results .book-grid { gap: 24px 12px; }
   .shelf-strip { overflow-x: auto; grid-template-columns: repeat(3, 360px); scrollbar-width: none; }
@@ -626,20 +636,23 @@ footer { padding: 80px 6.5% 22px; color: #dbeafe; background: #0f4c81; }
   .book-grid { gap: 45px 12px; }
   .book-card, .book-card-1, .book-card-5 { grid-column: span 12; }
   .catalog-results .book-grid {
-    grid-auto-columns: min(74vw, 220px);
-    grid-auto-flow: column;
-    grid-template-columns: none;
-    gap: 14px;
-    overflow-x: auto;
-    padding: 4px 2px 14px;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
-    scrollbar-width: thin;
-    scrollbar-color: #9aa8b6 transparent;
-    -webkit-overflow-scrolling: touch;
+    grid-template-columns: minmax(0, 320px);
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    justify-content: center;
+    gap: 16px;
+    overflow-x: visible;
+    padding: 0;
+    scroll-snap-type: none;
   }
-  .catalog-results .book-card { scroll-snap-align: start; }
-  .catalog-results .book-card:last-child { scroll-snap-align: end; }
+  .catalog-results .book-card,
+  .catalog-results .book-card-1,
+  .catalog-results .book-card-5 {
+    width: 100%;
+    max-width: 320px;
+    margin-inline: auto;
+    scroll-snap-align: none;
+  }
   .catalog-results .book-info h3 { font-size: 16px; }
   .catalog-total { font-size: 10px; }
   .catalog-pagination { gap: 8px; }
@@ -647,9 +660,12 @@ footer { padding: 80px 6.5% 22px; color: #dbeafe; background: #0f4c81; }
   .book-visual, .book-card-1 .book-visual, .book-card-5 .book-visual { padding: 8% 22%; }
   .catalog-results .book-visual,
   .catalog-results .book-card-1 .book-visual,
-  .catalog-results .book-card-5 .book-visual { padding: 14px 28% 10px; }
+  .catalog-results .book-card-5 .book-visual { padding: 14px 0 10px; }
+  .catalog-results .book-cover { width: 150px; max-width: 150px; margin-inline: auto; }
   .catalog-results .book-cover strong { font-size: 16px; }
-  .book-info { padding-left: 5%; padding-right: 5%; }
+  .catalog-results .book-info { padding: 12px 12px 14px; }
+  .catalog-results .book-info h3 { font-size: 16px; }
+  .catalog-results .book-action { margin-top: 12px; padding-top: 10px; }
   .shelf-section { padding-left: 5%; padding-right: 5%; }
   .shelf-stat { display: none; }
   .shelf-strip { grid-template-columns: repeat(3, 320px); }
