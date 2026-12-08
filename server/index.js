@@ -1,6 +1,4 @@
-
 import "dotenv/config"
-import bcrypt from "bcryptjs"
 import express from "express"
 import { rateLimit } from "express-rate-limit"
 import helmet from "helmet"
@@ -14,6 +12,7 @@ import { createDashboardRoutes } from "./admin-dashboard.js"
 import { createUserRoutes } from "./user-routes.js"
 import { expireStalePickups, HOLDING_STATUSES_SQL } from "./pickups.js"
 import { getDbConfig } from "./db-config.js"
+import { hashPassword, validatePassword, verifyPassword } from "./password-security.js"
 
 const app = express()
 const port = Number(process.env.PORT || 3001)
@@ -235,17 +234,20 @@ app.post("/api/auth/register", async (request, response, next) => {
       fullName.length > 120 ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
       normalizedPhone.length > 24 ||
-      !/^\+?[0-9][0-9\s()-]{7,22}$/.test(normalizedPhone) ||
-      typeof password !== "string" ||
-      password.length < 6
+      !/^\+?[0-9][0-9\s()-]{7,22}$/.test(normalizedPhone)
     ) {
       return response.status(400).json({
-        message:
-          "Lengkapi nama, email yang valid, nomor telepon yang valid, dan kata sandi minimal 6 karakter.",
+        message: "Lengkapi nama, email yang valid, dan nomor telepon yang valid.",
       })
     }
 
-    const passwordHash = await bcrypt.hash(password, 12)
+    // Password Security: validasi aturan password, lalu hash dengan bcrypt
+    const passwordError = validatePassword(password)
+    if (passwordError) {
+      return response.status(400).json({ message: passwordError })
+    }
+
+    const passwordHash = await hashPassword(password)
 
     const [result] = await pool.execute(
       "INSERT INTO users (full_name, email, phone, password_hash) VALUES (?, ?, ?, ?)",
@@ -293,7 +295,10 @@ app.post("/api/auth/login", async (request, response, next) => {
 
     const user = rows[0]
 
-    if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+    // Password Security: bandingkan lewat bcrypt, bukan perbandingan langsung
+    const passwordOk = await verifyPassword(password, user?.password_hash)
+
+    if (!user || !passwordOk) {
       return response
         .status(401)
         .json({ message: "Email atau kata sandi salah." })

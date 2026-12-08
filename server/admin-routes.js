@@ -1,17 +1,13 @@
-import bcrypt from "bcryptjs"
 import express from "express"
 import { rateLimit } from "express-rate-limit"
 import jwt from "jsonwebtoken"
+import { verifyPassword } from "./password-security.js"
 
 // Token admin memakai "audience" khusus dan klaim role, sehingga:
 // - token anggota (hanya punya "sub") tidak bisa dipakai di endpoint admin
 // - token admin tidak bisa dipakai sebagai token anggota
 const ADMIN_AUDIENCE = "smartlib-admin"
 const ADMIN_TOKEN_TTL = "2h"
-
-// Hash palsu: dipakai saat email tidak ditemukan supaya waktu respons
-// tetap mirip (mencegah orang menebak email admin lewat selisih waktu).
-const DUMMY_HASH = bcrypt.hashSync("kata-sandi-palsu-untuk-timing", 12)
 
 export function createAdminAuth({ pool, jwtSecret }) {
   const router = express.Router()
@@ -83,10 +79,7 @@ export function createAdminAuth({ pool, jwtSecret }) {
         [normalizedEmail],
       )
       const admin = rows[0]
-      const valid = await bcrypt.compare(
-        password,
-        admin ? admin.password_hash : DUMMY_HASH,
-      )
+      const valid = await verifyPassword(password, admin?.password_hash)
 
       if (!admin || !valid) {
         return response

@@ -6,10 +6,10 @@
 //
 // Untuk skrip otomatis, sandi bisa lewat env: ADMIN_PASSWORD=... node server/create-admin.js ...
 import "dotenv/config"
-import bcrypt from "bcryptjs"
 import mysql from "mysql2/promise"
 import readline from "node:readline"
 import { getDbConfig } from "./db-config.js"
+import { hashPassword, validatePassword } from "./password-security.js"
 
 const [fullName, rawEmail] = process.argv.slice(2)
 const email = (rawEmail || "").trim().toLowerCase()
@@ -43,7 +43,7 @@ function askHidden(question) {
 
 let password = process.env.ADMIN_PASSWORD
 if (!password) {
-  password = await askHidden("Kata sandi admin (min. 8 karakter): ")
+  password = await askHidden("Kata sandi admin (min. 8, huruf besar, kecil, angka): ")
   const again = await askHidden("Ulangi kata sandi: ")
   if (password !== again) {
     console.error("Kata sandi tidak sama.")
@@ -51,15 +51,16 @@ if (!password) {
   }
 }
 
-if (password.length < 8) {
-  console.error("Kata sandi admin minimal 8 karakter.")
+const passwordError = validatePassword(password)
+if (passwordError) {
+  console.error(passwordError)
   process.exit(1)
 }
 
 const pool = mysql.createPool(getDbConfig())
 
 try {
-  const hash = await bcrypt.hash(password, 12)
+  const hash = await hashPassword(password)
   await pool.execute(
     `INSERT INTO admins (full_name, email, password_hash)
      VALUES (?, ?, ?)
