@@ -11,7 +11,7 @@
 // dan menghapus data pinjaman, denda, dan stok.
 // =====================================================
 
-import bcrypt from "bcryptjs"
+import { hashPassword } from "../server/password-security.js"
 import express from "express"
 import jwt from "jsonwebtoken"
 import mysql from "mysql2/promise"
@@ -602,7 +602,7 @@ app.post(
         const email = String(b.email || "").trim().toLowerCase()
         const name = String(b.name || "").trim()
         if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw httpError(400, "Nama dan email valid wajib diisi.")
-        const hash = await bcrypt.hash(String(b.password || "test1234"), 10)
+                const hash = await hashPassword(String(b.password || "test1234"))
         const [r] = await pool.query(
           "INSERT INTO users (full_name, email, phone, library_card, password_hash) VALUES (?, ?, ?, ?, ?)",
           [name, email, String(b.phone || "081234567890"), b.libraryCard || null, hash],
@@ -642,7 +642,7 @@ app.post(
       const [books] = await conn.query("SELECT id FROM books WHERE format = 'Fisik' ORDER BY id")
       if (!books.length) throw httpError(400, "Tidak ada buku fisik di database.")
       const pick = (i) => books[i % books.length].id
-      const hash = await bcrypt.hash("test1234", 10)
+            const hash = await hashPassword("test1234")
       const [u] = await conn.query(
         "INSERT INTO users (full_name, email, phone, library_card, password_hash) VALUES (?, ?, ?, ?, ?)",
         ["Penguji Satu", `penguji1${TEST_DOMAIN}`, "081200000001", "TEST-0001", hash],
