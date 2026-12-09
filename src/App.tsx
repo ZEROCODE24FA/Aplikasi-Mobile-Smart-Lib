@@ -568,7 +568,7 @@ const footerInfoContent: Record<FooterInfo, { title: string; description: string
   privacy: {
     title: "Privasi",
     description:
-      "SmartLib UNS menggunakan nama, alamat email, nomor telepon, dan kata sandi untuk membuat serta mengelola akun. Kata sandi disimpan dalam bentuk hash. Data akun, rak buku, dan riwayat pinjaman disimpan di server untuk menjalankan layanan; admin perpustakaan dapat mengakses data yang diperlukan untuk mengelola anggota, pinjaman, dan denda. Browser menyimpan token masuk dan daftar E-Book yang pernah dibaca, sedangkan buku yang disimpan ke rak akun tersimpan di server. Keluar dari akun menghapus token sesi; hapus data situs di browser untuk menghapus daftar bacaan lokal. Hindari menyimpan sesi di perangkat bersama.",
+      "SmartLib UNS menggunakan nama, alamat email, nomor telepon, dan kata sandi untuk membuat serta mengelola akun. Kata sandi disimpan dalam bentuk hash. Alamat email diverifikasi dengan kode OTP saat pendaftaran dan login; kode yang belum digunakan disimpan sementara dan kedaluwarsa dalam dua menit. Data akun, rak buku, dan riwayat pinjaman disimpan di server untuk menjalankan layanan; admin perpustakaan dapat mengakses data yang diperlukan untuk mengelola anggota, pinjaman, dan denda. Browser menyimpan token masuk dan daftar E-Book yang pernah dibaca, sedangkan buku yang disimpan ke rak akun tersimpan di server. Keluar dari akun menghapus token sesi; hapus data situs di browser untuk menghapus daftar bacaan lokal. Hindari menyimpan sesi di perangkat bersama.",
   },
   terms: {
     title: "Ketentuan",
@@ -589,6 +589,10 @@ function AuthView({
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  const [otpChallenge, setOtpChallenge] = useState<{
+    challengeId: string
+    email: string
+  } | null>(null)
   const isRegister = mode === "register"
 
   async function submitAuth(event: React.FormEvent<HTMLFormElement>) {
@@ -611,6 +615,14 @@ function AuthView({
         throw new Error(result.message || "Autentikasi gagal.")
       }
 
+      if (typeof result?.challengeId === "string") {
+        setOtpChallenge({
+          challengeId: result.challengeId,
+          email: String(payload.email || ""),
+        })
+        return
+      }
+
       if (typeof result?.token !== "string") {
         throw new Error("Respons autentikasi dari server tidak valid.")
       }
@@ -626,6 +638,48 @@ function AuthView({
       setSubmitting(false)
     }
   }
+
+  async function submitOtp(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!otpChallenge) return
+
+    setError("")
+    setSubmitting(true)
+
+    const formData = new FormData(event.currentTarget)
+
+    try {
+      const response = await fetch("/api/auth/login/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          challengeId: otpChallenge.challengeId,
+          code: formData.get("code"),
+        }),
+      })
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(result.message || "Verifikasi kode OTP gagal.")
+      }
+
+      if (typeof result?.token !== "string") {
+        throw new Error("Respons autentikasi dari server tidak valid.")
+      }
+
+      onSuccess({ token: result.token })
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Tidak dapat menghubungi server.",
+      )
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const isOtpStep = otpChallenge !== null
 
   return (
     <main className="auth-page">
@@ -664,10 +718,19 @@ function AuthView({
         </button>
         <div className="auth-form-wrap">
           <p className="eyebrow">
-            <span /> {isRegister ? "GABUNG SMARTLIB UNS" : "SELAMAT DATANG"}
+            <span />{" "}
+            {isOtpStep
+              ? "VERIFIKASI EMAIL"
+              : isRegister
+                ? "GABUNG SMARTLIB UNS"
+                : "SELAMAT DATANG"}
           </p>
           <h2>
-            {isRegister ? (
+            {isOtpStep ? (
+              <>
+                Cek <em>emailmu.</em>
+              </>
+            ) : isRegister ? (
               <>
                 Buat <em>akunmu.</em>
               </>
@@ -680,120 +743,183 @@ function AuthView({
             )}
           </h2>
           <p className="auth-subtitle">
-            {isRegister
-              ? "Akun perpustakaan gratismu siap hanya dalam satu menit."
-              : "Masukkan data untuk mengakses perpustakaan pribadimu."}
+            {isOtpStep
+              ? `Masukkan kode 6 digit yang kami kirim ke ${otpChallenge.email}. Kode berlaku selama 2 menit. Jika belum terlihat, periksa folder Spam.`
+              : isRegister
+                ? "Daftar dengan email aktif. Kami akan mengirim kode untuk memverifikasi alamat emailmu."
+                : "Masukkan data untuk mengakses perpustakaan pribadimu."}
           </p>
-          <form className="auth-form" onSubmit={submitAuth}>
-            {isRegister && (
-              <div className="auth-field-row">
-                <label>
-                  <span>Nama depan</span>
-                  <div>
-                    <Icon name="user" size={17} />
-                    <input
-                      required
-                      name="firstName"
-                      placeholder="Alex"
-                      autoComplete="given-name"
-                    />
-                  </div>
-                </label>
-                <label>
-                  <span>Nama belakang</span>
-                  <div>
-                    <input
-                      required
-                      name="lastName"
-                      placeholder="Morgan"
-                      autoComplete="family-name"
-                    />
-                  </div>
-                </label>
-              </div>
-            )}
-            <label>
-              <span>Alamat email</span>
-              <div>
-                <Icon name="mail" size={17} />
-                <input
-                  required
-                  type="email"
-                  name="email"
-                  placeholder="alex@example.com"
-                  autoComplete="email"
-                />
-              </div>
-            </label>
-            {isRegister && (
+          {isOtpStep ? (
+            <form className="auth-form" onSubmit={submitOtp}>
               <label>
-                <span>Nomor telepon</span>
+                <span>Kode OTP</span>
                 <div>
-                  <Icon name="phone" size={17} />
+                  <Icon name="mail" size={17} />
                   <input
+                    autoFocus
                     required
-                    type="tel"
-                    name="phone"
-                    placeholder="08xxxxxxxxxx"
-                    autoComplete="tel"
+                    className="otp-code-input"
+                    name="code"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    autoComplete="one-time-code"
+                    placeholder="000000"
+                    aria-label="Kode OTP enam digit"
                   />
                 </div>
               </label>
-            )}
-            <label>
-              <span>Kata sandi</span>
-              <div>
-                <Icon name="lock" size={17} />
-                <input
-                  required
-                  minLength={6}
-                  name="password"
-                  type={showPassword ? "text" : "password"}
-                  placeholder={
-                    isRegister ? "Minimal 6 karakter" : "Kata sandimu"
-                  }
-                  autoComplete={
-                    isRegister ? "new-password" : "current-password"
-                  }
-                />
+              {error && (
+                <p className="auth-error" role="alert">
+                  {error}
+                </p>
+              )}
+              <button
+                className="auth-submit"
+                type="submit"
+                disabled={submitting}
+              >
+                {submitting
+                  ? "Memverifikasi..."
+                  : isRegister
+                    ? "Verifikasi & buat akun"
+                    : "Verifikasi & masuk"}
+                <Icon name="arrow" size={18} />
+              </button>
+              <p className="auth-switch">
+                Email salah?{" "}
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label="Tampilkan kata sandi"
+                  onClick={() => {
+                    setOtpChallenge(null)
+                    setError("")
+                  }}
                 >
-                  <Icon name="eye" size={17} />
+                  Kembali ke login
                 </button>
-              </div>
-            </label>
-            <div className="auth-options">
-              <label>
-                <input type="checkbox" />{" "}
-                {isRegister
-                  ? "Saya menyetujui ketentuan perpustakaan"
-                  : "Tetap masuk"}
-              </label>
-              {!isRegister && <button type="button">Lupa kata sandi?</button>}
-            </div>
-            {error && (
-              <p className="auth-error" role="alert">
-                {error}
               </p>
-            )}
-            <button className="auth-submit" type="submit" disabled={submitting}>
-              {submitting
-                ? "Memproses..."
-                : isRegister
-                  ? "Buat akun saya"
-                  : "Masuk ke SmartLib UNS"}
-              <Icon name="arrow" size={18} />
-            </button>
-          </form>
-          <p className="auth-switch">
-            {isRegister ? "Sudah menjadi anggota?" : "Baru di SmartLib UNS?"}{" "}
-            <button onClick={() => onChange(isRegister ? "login" : "register")}>
-              {isRegister ? "Masuk" : "Buat akun"}
-            </button>
-          </p>
+            </form>
+          ) : (
+            <form className="auth-form" onSubmit={submitAuth}>
+              {isRegister && (
+                <div className="auth-field-row">
+                  <label>
+                    <span>Nama depan</span>
+                    <div>
+                      <Icon name="user" size={17} />
+                      <input
+                        required
+                        name="firstName"
+                        placeholder="Alex"
+                        autoComplete="given-name"
+                      />
+                    </div>
+                  </label>
+                  <label>
+                    <span>Nama belakang</span>
+                    <div>
+                      <input
+                        required
+                        name="lastName"
+                        placeholder="Morgan"
+                        autoComplete="family-name"
+                      />
+                    </div>
+                  </label>
+                </div>
+              )}
+              <label>
+                <span>Alamat email</span>
+                <div>
+                  <Icon name="mail" size={17} />
+                  <input
+                    required
+                    type="email"
+                    name="email"
+                    placeholder="alex@example.com"
+                    autoComplete="email"
+                  />
+                </div>
+              </label>
+              {isRegister && (
+                <label>
+                  <span>Nomor telepon</span>
+                  <div>
+                    <Icon name="phone" size={17} />
+                    <input
+                      required
+                      type="tel"
+                      name="phone"
+                      placeholder="08xxxxxxxxxx"
+                      autoComplete="tel"
+                    />
+                  </div>
+                </label>
+              )}
+              <label>
+                <span>Kata sandi</span>
+                <div>
+                  <Icon name="lock" size={17} />
+                  <input
+                    required
+                    minLength={8}
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder={
+                      isRegister ? "Minimal 8 karakter" : "Kata sandimu"
+                    }
+                    autoComplete={
+                      isRegister ? "new-password" : "current-password"
+                    }
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label="Tampilkan kata sandi"
+                  >
+                    <Icon name="eye" size={17} />
+                  </button>
+                </div>
+              </label>
+              <div className="auth-options">
+                <label>
+                  <input type="checkbox" />{" "}
+                  {isRegister
+                    ? "Saya menyetujui ketentuan perpustakaan"
+                    : "Tetap masuk"}
+                </label>
+                {!isRegister && <button type="button">Lupa kata sandi?</button>}
+              </div>
+              {error && (
+                <p className="auth-error" role="alert">
+                  {error}
+                </p>
+              )}
+              <button
+                className="auth-submit"
+                type="submit"
+                disabled={submitting}
+              >
+                {submitting
+                  ? "Memproses..."
+                  : isRegister
+                    ? "Kirim kode verifikasi"
+                    : "Kirim kode ke email"}
+                <Icon name="arrow" size={18} />
+              </button>
+            </form>
+          )}
+          {!isOtpStep && (
+            <p className="auth-switch">
+              {isRegister ? "Sudah menjadi anggota?" : "Baru di SmartLib UNS?"}{" "}
+              <button
+                onClick={() => onChange(isRegister ? "login" : "register")}
+              >
+                {isRegister ? "Masuk" : "Buat akun"}
+              </button>
+            </p>
+          )}
         </div>
       </section>
     </main>

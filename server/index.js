@@ -1,9 +1,11 @@
 import "dotenv/config"
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto"
 import express from "express"
 import { rateLimit } from "express-rate-limit"
 import helmet from "helmet"
 import jwt from "jsonwebtoken"
 import mysql from "mysql2/promise"
+import nodemailer from "nodemailer"
 import { createAdminAuth } from "./admin-routes.js"
 import { createBookRoutes } from "./admin-books.js"
 import { createLoanRoutes } from "./admin-loans.js"
@@ -29,6 +31,104 @@ if (!jwtSecret || jwtSecret.length < 32 || jwtSecret.startsWith("replace-")) {
 }
 
 const pool = mysql.createPool(getDbConfig())
+const smtpHost = process.env.SMTP_HOST?.trim()
+const smtpUser = process.env.SMTP_USER?.trim()
+const smtpPassword = process.env.SMTP_PASSWORD
+const smtpFrom = process.env.SMTP_FROM?.trim()
+const smtpPort = Number(process.env.SMTP_PORT || 587)
+const otpTransport =
+  smtpHost &&
+  smtpUser &&
+  smtpPassword &&
+  smtpFrom &&
+  Number.isInteger(smtpPort) &&
+  smtpPort > 0 &&
+  smtpPort <= 65535
+    ? nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: process.env.SMTP_SECURE === "true" || smtpPort === 465,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+        auth: { user: smtpUser, pass: smtpPassword },
+      })
+    : null
+
+function hashEmailOtp(challengeId, code) {
+  return createHmac("sha256", jwtSecret)
+    .update(`${challengeId}:${code}`)
+    .digest("hex")
+}
+
+async function createEmailOtpChallenge({
+  purpose,
+  email,
+  userId = null,
+  registration = null,
+}) {
+  if (!otpTransport) {
+    const error = new Error(
+      "Pengiriman email belum dikonfigurasi. Hubungi administrator.",
+    )
+    error.status = 503
+    throw error
+  }
+
+  const challengeId = randomBytes(32).toString("hex")
+  const code = String(randomInt(100000, 1000000))
+
+  await pool.execute(
+    `DELETE FROM email_otp_challenges
+      WHERE expires_at <= UTC_TIMESTAMP()
+         OR (purpose = 'login' AND user_id = ?)
+         OR (purpose = 'register' AND registration_email = ?)`,
+    [userId, email],
+  )
+  await pool.execute(
+    `INSERT INTO email_otp_challenges
+       (challenge_id, purpose, user_id, registration_full_name,
+        registration_email, registration_phone, registration_password_hash,
+        code_hash, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 2 MINUTE))`,
+    [
+      challengeId,
+      purpose,
+      userId,
+      registration?.fullName ?? null,
+      registration?.email ?? null,
+      registration?.phone ?? null,
+      registration?.passwordHash ?? null,
+      hashEmailOtp(challengeId, code),
+    ],
+  )
+
+  try {
+    await otpTransport.sendMail({
+      from: smtpFrom,
+      to: email,
+      subject:
+        purpose === "register"
+          ? "Verifikasi email SmartLib UNS"
+          : "Kode masuk SmartLib UNS",
+      text: `Kode OTP SmartLib UNS kamu: ${code}. Kode berlaku selama 2 menit dan hanya dapat digunakan sekali.`,
+      html: `<div style="font-family:Arial,sans-serif;color:#252525;max-width:480px;margin:auto;padding:28px"><p style="color:#1d8fe1;font-weight:bold">SMARTLIB UNS</p><h1 style="font-size:22px">Verifikasi email</h1><p>Masukkan kode berikut untuk ${purpose === "register" ? "menyelesaikan pendaftaran" : "melanjutkan proses masuk"}. Kode berlaku selama 2 menit dan hanya dapat digunakan sekali.</p><p style="font-size:32px;font-weight:bold;letter-spacing:8px;color:#0f4c81">${code}</p><p style="color:#777;font-size:13px">Jika kamu tidak meminta kode ini, abaikan email ini.</p></div>`,
+    })
+  } catch (error) {
+    await pool.execute(
+      "DELETE FROM email_otp_challenges WHERE challenge_id = ?",
+      [challengeId],
+    )
+    console.error("Email OTP delivery failed:", error)
+    const deliveryError = new Error(
+      "Email kode OTP gagal dikirim. Silakan coba beberapa saat lagi.",
+    )
+    deliveryError.status = 502
+    throw deliveryError
+  }
+
+  return challengeId
+}
 
 // Di Vercel, request melewati proxy. Tanpa ini rate limit membaca IP yang salah.
 if (process.env.VERCEL) app.set("trust proxy", 1)
@@ -247,28 +347,33 @@ app.post("/api/auth/register", async (request, response, next) => {
       return response.status(400).json({ message: passwordError })
     }
 
+    const [existingUsers] = await pool.execute(
+      "SELECT id FROM users WHERE email = ? LIMIT 1",
+      [normalizedEmail],
+    )
+    if (existingUsers.length > 0) {
+      return response.status(409).json({ message: "Email sudah terdaftar." })
+    }
+
     const passwordHash = await hashPassword(password)
-
-    const [result] = await pool.execute(
-      "INSERT INTO users (full_name, email, phone, password_hash) VALUES (?, ?, ?, ?)",
-      [fullName, normalizedEmail, normalizedPhone, passwordHash],
-    )
-
-    // Membuat token JWT khusus User
-    const token = jwt.sign(
-      { sub: String(result.insertId), role: "user" },
-      jwtSecret,
-      {
-        algorithm: "HS256",
-        audience: USER_AUDIENCE,
-        expiresIn: USER_TOKEN_TTL,
+    const challengeId = await createEmailOtpChallenge({
+      purpose: "register",
+      email: normalizedEmail,
+      registration: {
+        fullName,
+        email: normalizedEmail,
+        phone: normalizedPhone,
+        passwordHash,
       },
-    )
+    })
 
-    response.status(201).json({ token })
+    response.status(202).json({ challengeId })
   } catch (error) {
     if (error.code === "ER_DUP_ENTRY") {
       return response.status(409).json({ message: "Email sudah terdaftar." })
+    }
+    if (error.status) {
+      return response.status(error.status).json({ message: error.message })
     }
 
     next(error)
@@ -304,9 +409,141 @@ app.post("/api/auth/login", async (request, response, next) => {
         .json({ message: "Email atau kata sandi salah." })
     }
 
-    // Membuat token JWT khusus User
+    const challengeId = await createEmailOtpChallenge({
+      purpose: "login",
+      email: normalizedEmail,
+      userId: user.id,
+    })
+    response.json({ challengeId })
+  } catch (error) {
+    if (error.status) {
+      return response.status(error.status).json({ message: error.message })
+    }
+    next(error)
+  }
+})
+
+app.post("/api/auth/login/verify-otp", async (request, response, next) => {
+  const { challengeId, code } = request.body || {}
+
+  if (
+    typeof challengeId !== "string" ||
+    !/^[a-f0-9]{64}$/.test(challengeId) ||
+    typeof code !== "string" ||
+    !/^\d{6}$/.test(code)
+  ) {
+    return response.status(400).json({ message: "Kode OTP tidak valid." })
+  }
+
+  let connection
+  try {
+    connection = await pool.getConnection()
+    await connection.beginTransaction()
+
+    const [rows] = await connection.execute(
+      `SELECT purpose, user_id, registration_full_name,
+              registration_email, registration_phone,
+              registration_password_hash, code_hash, attempts,
+              expires_at <= UTC_TIMESTAMP() AS expired
+         FROM email_otp_challenges
+        WHERE challenge_id = ?
+        FOR UPDATE`,
+      [challengeId],
+    )
+    const challenge = rows[0]
+
+    if (!challenge) {
+      await connection.commit()
+      return response
+        .status(401)
+        .json({ message: "Kode OTP tidak valid atau sudah digunakan." })
+    }
+
+    if (challenge.expired) {
+      await connection.execute(
+        "DELETE FROM email_otp_challenges WHERE challenge_id = ?",
+        [challengeId],
+      )
+      await connection.commit()
+      return response
+        .status(410)
+        .json({
+          message:
+            challenge.purpose === "register"
+              ? "Kode OTP kedaluwarsa. Silakan daftar kembali."
+              : "Kode OTP kedaluwarsa. Silakan masuk kembali.",
+        })
+    }
+
+    if (challenge.attempts >= 3) {
+      await connection.execute(
+        "DELETE FROM email_otp_challenges WHERE challenge_id = ?",
+        [challengeId],
+      )
+      await connection.commit()
+      return response.status(429).json({
+        message:
+          challenge.purpose === "register"
+            ? "Batas percobaan OTP tercapai. Silakan daftar kembali."
+            : "Batas percobaan OTP tercapai. Silakan masuk kembali.",
+      })
+    }
+
+    const expectedHash = Buffer.from(hashEmailOtp(challengeId, code), "hex")
+    const storedHash = Buffer.from(challenge.code_hash, "hex")
+    const codeMatches =
+      storedHash.length === expectedHash.length &&
+      timingSafeEqual(storedHash, expectedHash)
+
+    if (!codeMatches) {
+      const attempts = challenge.attempts + 1
+      if (attempts >= 3) {
+        await connection.execute(
+          "DELETE FROM email_otp_challenges WHERE challenge_id = ?",
+          [challengeId],
+        )
+      } else {
+        await connection.execute(
+          "UPDATE email_otp_challenges SET attempts = ? WHERE challenge_id = ?",
+          [attempts, challengeId],
+        )
+      }
+      await connection.commit()
+      return response.status(attempts >= 3 ? 429 : 401).json({
+        message:
+          attempts >= 3
+            ? challenge.purpose === "register"
+              ? "Batas percobaan OTP tercapai. Silakan daftar kembali."
+              : "Batas percobaan OTP tercapai. Silakan masuk kembali."
+            : "Kode OTP salah.",
+      })
+    }
+
+    let userId = challenge.user_id
+    if (challenge.purpose === "register") {
+      const [result] = await connection.execute(
+        `INSERT INTO users (full_name, email, phone, password_hash)
+         VALUES (?, ?, ?, ?)`,
+        [
+          challenge.registration_full_name,
+          challenge.registration_email,
+          challenge.registration_phone,
+          challenge.registration_password_hash,
+        ],
+      )
+      userId = result.insertId
+    } else if (challenge.purpose !== "login" || !userId) {
+      throw new Error("Stored email OTP challenge has an invalid purpose.")
+    }
+
+    await connection.execute(
+      "DELETE FROM email_otp_challenges WHERE challenge_id = ?",
+      [challengeId],
+    )
+    await connection.commit()
+
     const token = jwt.sign(
-      { sub: String(user.id), role: "user" },
+      { sub: String(userId), role: "user" },
       jwtSecret,
       {
         algorithm: "HS256",
@@ -317,7 +554,17 @@ app.post("/api/auth/login", async (request, response, next) => {
 
     response.json({ token })
   } catch (error) {
+    if (connection) await connection.rollback()
+    if (error.code === "ER_DUP_ENTRY") {
+      await pool.execute(
+        "DELETE FROM email_otp_challenges WHERE challenge_id = ?",
+        [challengeId],
+      )
+      return response.status(409).json({ message: "Email sudah terdaftar." })
+    }
     next(error)
+  } finally {
+    connection?.release()
   }
 })
 

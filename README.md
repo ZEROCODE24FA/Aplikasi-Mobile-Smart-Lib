@@ -61,6 +61,25 @@ Aplikasi perpustakaan dengan frontend React + Vite, API Node.js + Express, dan d
 
 6. Periksa API dan koneksi database di `http://localhost:3001/api/health`.
 
+7. Agar pendaftaran dan login dapat mengirim kode OTP, isi `SMTP_HOST`, `SMTP_PORT`,
+   `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, dan `SMTP_FROM` di `.env`.
+   Atur variabel yang sama pada environment deployment. Login memakai kode
+   enam digit yang berlaku dua menit; pendaftaran dan login memakai kode yang
+   hanya dapat dicoba tiga kali dan hanya dipakai satu kali. Tanpa konfigurasi
+   SMTP, pendaftaran dan login tidak akan membuat sesi atau akun.
+
+   Skema baru dari `server/smartlib.sql` sudah menyertakan tabel OTP terbaru.
+   Untuk database lama yang sudah menjalankan migrasi `006_email_otp.sql`,
+   jalankan pembaruan skema pendaftaran OTP:
+
+   ```bash
+   sudo mariadb < server/migrations/007_email_otp_registration.sql
+   ```
+
+   Jika database lama belum pernah memiliki tabel OTP, jalankan migrasi `006`
+   terlebih dahulu, lalu `007`. Jangan jalankan `007` pada database baru yang
+   dibuat dari skema terkini.
+
 ## Build frontend
 
 ```bash
