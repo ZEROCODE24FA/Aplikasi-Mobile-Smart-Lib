@@ -9,6 +9,7 @@ import LoansPage from "./dashboard/LoansPage";
 import OverduePage from "./dashboard/OverduePage";
 import OverviewPage from "./dashboard/OverviewPage";
 import UsersPage from "./dashboard/UsersPage";
+import LogsPage from "./dashboard/LogsPage";
 
 type Session =
   | { status: "loading" }
@@ -96,6 +97,7 @@ export default function App() {
       {page === "terlambat" && <OverduePage />}
       {page === "denda" && <FinesPage />}
       {page === "pengguna" && <UsersPage />}
+      {page === "log" && <LogsPage />}
     </Layout>
   );
 }

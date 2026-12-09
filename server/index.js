@@ -18,6 +18,13 @@ import { hashPassword, validatePassword, verifyPassword } from "./password-secur
 // --- [RECAPTCHA START: import helper verifikasi] ---
 import { verifyRecaptchaToken } from "./captcha-verify.js"
 // --- [RECAPTCHA END: import helper verifikasi] ---
+import { createLogRoutes } from "./admin-logs.js"
+import {
+  activityMonitor,
+  initActivityLog,
+  logEvent,
+  logServerError,
+} from "./activity-log.js"
 
 const app = express()
 const port = Number(process.env.PORT || 3001)
@@ -34,6 +41,7 @@ if (!jwtSecret || jwtSecret.length < 32 || jwtSecret.startsWith("replace-")) {
 }
 
 const pool = mysql.createPool(getDbConfig())
+initActivityLog(pool)
 const smtpHost = process.env.SMTP_HOST?.trim()
 const smtpUser = process.env.SMTP_USER?.trim()
 const smtpPassword = process.env.SMTP_PASSWORD
@@ -68,6 +76,14 @@ async function enforceCaptcha(request, response) {
 
   const result = await verifyRecaptchaToken(token, ip)
   if (!result.ok) {
+    await logEvent({
+      level: "warn",
+      type: "AUTH_FAILURE",
+      message: "Verifikasi CAPTCHA gagal",
+      request,
+      status: result.status,
+      details: { reason: "captcha_gagal" },
+    })
     response.status(result.status).json({ message: result.message })
     return false
   }
@@ -172,6 +188,7 @@ if (process.env.DEV_CONSOLE_ENABLED === "true") {
 
 app.use(helmet())
 app.use(express.json({ limit: "16kb" }))
+app.use(activityMonitor)
 
 app.get("/", (_request, response) => {
   response.json({
@@ -432,6 +449,15 @@ app.post("/api/auth/login", async (request, response, next) => {
     const passwordOk = await verifyPassword(password, user?.password_hash)
 
     if (!user || !passwordOk) {
+      await logEvent({
+        level: "warn",
+        type: "AUTH_FAILURE",
+        message: "Login anggota gagal",
+        request,
+        status: 401,
+        actor: { type: "user", id: user?.id ?? null, email: normalizedEmail },
+        details: { reason: user ? "password_salah" : "email_tidak_terdaftar" },
+      })
       return response
         .status(401)
         .json({ message: "Email atau kata sandi salah." })
@@ -482,9 +508,32 @@ app.post("/api/auth/login/verify-otp", async (request, response, next) => {
 
     if (!challenge) {
       await connection.commit()
+      await logEvent({
+        level: "warn",
+        type: "AUTH_FAILURE",
+        message: "Verifikasi OTP gagal",
+        request,
+        status: 401,
+        details: { reason: "otp_tidak_ditemukan_atau_sudah_dipakai" },
+      })
       return response
         .status(401)
         .json({ message: "Kode OTP tidak valid atau sudah digunakan." })
+    }
+
+    let actorEmail = challenge.registration_email ?? null
+    if (!actorEmail && challenge.user_id) {
+      const [userRows] = await connection.execute(
+        "SELECT email FROM users WHERE id = ? LIMIT 1",
+        [challenge.user_id],
+      )
+      actorEmail = userRows[0]?.email ?? null
+    }
+
+    const otpActor = {
+      type: "user",
+      id: challenge.user_id ?? null,
+      email: actorEmail,
     }
 
     if (challenge.expired) {
@@ -493,6 +542,15 @@ app.post("/api/auth/login/verify-otp", async (request, response, next) => {
         [challengeId],
       )
       await connection.commit()
+      await logEvent({
+        level: "warn",
+        type: "AUTH_FAILURE",
+        message: "Verifikasi OTP gagal: kedaluwarsa",
+        request,
+        status: 410,
+        actor: otpActor,
+        details: { reason: "otp_kedaluwarsa", purpose: challenge.purpose },
+      })
       return response
         .status(410)
         .json({
@@ -509,6 +567,15 @@ app.post("/api/auth/login/verify-otp", async (request, response, next) => {
         [challengeId],
       )
       await connection.commit()
+      await logEvent({
+        level: "warn",
+        type: "AUTH_FAILURE",
+        message: "Verifikasi OTP ditolak: batas percobaan tercapai",
+        request,
+        status: 429,
+        actor: otpActor,
+        details: { reason: "batas_percobaan_otp", purpose: challenge.purpose },
+      })
       return response.status(429).json({
         message:
           challenge.purpose === "register"
@@ -537,6 +604,15 @@ app.post("/api/auth/login/verify-otp", async (request, response, next) => {
         )
       }
       await connection.commit()
+      await logEvent({
+        level: "warn",
+        type: "AUTH_FAILURE",
+        message: "Verifikasi OTP gagal: kode salah",
+        request,
+        status: attempts >= 3 ? 429 : 401,
+        actor: otpActor,
+        details: { reason: "otp_salah", attempts, purpose: challenge.purpose },
+      })
       return response.status(attempts >= 3 ? 429 : 401).json({
         message:
           attempts >= 3
@@ -569,6 +645,17 @@ app.post("/api/auth/login/verify-otp", async (request, response, next) => {
       [challengeId],
     )
     await connection.commit()
+
+    await logEvent({
+      type: "AUTH_SUCCESS",
+      message:
+        challenge.purpose === "register"
+          ? "Registrasi anggota berhasil (OTP terverifikasi)"
+          : "Login anggota berhasil (OTP terverifikasi)",
+      request,
+      status: 200,
+      actor: { type: "user", id: userId, email: actorEmail },
+    })
 
     const token = jwt.sign(
       { sub: String(userId), role: "user" },
@@ -617,6 +704,11 @@ app.use(
   createDashboardRoutes({ pool, requireAdmin: adminAuth.requireAdmin }),
 )
 
+app.use(
+  "/api/admin",
+  createLogRoutes({ pool, requireAdmin: adminAuth.requireAdmin }),
+)
+
 // Endpoint khusus akun anggota/user
 app.use(
   "/api/user",
@@ -627,8 +719,9 @@ app.use(
   }),
 )
 
-app.use((error, _request, response, next) => {
+app.use(async (error, request, response, next) => {
   console.error("API request failed:", error)
+  await logServerError(error, request)
 
   if (response.headersSent) return next(error)
 

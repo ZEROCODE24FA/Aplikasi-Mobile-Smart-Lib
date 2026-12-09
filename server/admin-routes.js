@@ -2,6 +2,7 @@ import express from "express"
 import { rateLimit } from "express-rate-limit"
 import jwt from "jsonwebtoken"
 import { verifyPassword } from "./password-security.js"
+import { logEvent } from "./activity-log.js"
 
 // Token admin memakai "audience" khusus dan klaim role, sehingga:
 // - token anggota (hanya punya "sub") tidak bisa dipakai di endpoint admin
@@ -82,6 +83,15 @@ export function createAdminAuth({ pool, jwtSecret }) {
       const valid = await verifyPassword(password, admin?.password_hash)
 
       if (!admin || !valid) {
+        await logEvent({
+          level: "warn",
+          type: "AUTH_FAILURE",
+          message: "Login admin gagal",
+          request,
+          status: 401,
+          actor: { type: "admin", id: admin?.id ?? null, email: normalizedEmail },
+          details: { reason: admin ? "password_salah" : "email_tidak_terdaftar_atau_nonaktif" },
+        })
         return response
           .status(401)
           .json({ message: "Email atau kata sandi admin salah." })
@@ -91,6 +101,14 @@ export function createAdminAuth({ pool, jwtSecret }) {
         "UPDATE admins SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?",
         [admin.id],
       )
+
+      await logEvent({
+        type: "AUTH_SUCCESS",
+        message: "Login admin berhasil",
+        request,
+        status: 200,
+        actor: { type: "admin", id: admin.id, email: admin.email },
+      })
 
       const token = jwt.sign({ sub: String(admin.id), role: "admin" }, jwtSecret, {
         algorithm: "HS256",
