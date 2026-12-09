@@ -6,6 +6,7 @@ import {
   type PDFPageProxy,
 } from "pdfjs-dist"
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url"
+import { CaptchaField, type CaptchaFieldHandle } from "./components/CaptchaField"
 import { LIBRARY, formatServiceHours, getOpenStatus } from "./library-config"
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl
@@ -239,7 +240,6 @@ function mapCatalogBook(
     }
   }
 
-  // Temporary UI preview until the catalog API provides inventory counts.
   const previewStock = 3
   return {
     ...book,
@@ -290,7 +290,6 @@ const rupiah = (amount: number) =>
     maximumFractionDigits: 0,
   }).format(amount)
 
-// Hari keterlambatan dari tanggal jatuh tempo (YYYY-MM-DD), 0 jika belum telat.
 function overdueDays(dueAt: string | null) {
   if (!dueAt) return 0
   const due = new Date(`${dueAt}T00:00:00`)
@@ -299,7 +298,6 @@ function overdueDays(dueAt: string | null) {
   return Math.max(Math.round((today.getTime() - due.getTime()) / 86400000), 0)
 }
 
-// Denda yang tersimpan (sudah dikembalikan) atau perkiraan (masih dipinjam & telat).
 function loanFine(loan: MemberLoan) {
   if (loan.fine) {
     return {
@@ -586,6 +584,8 @@ function AuthView({
   onChange: (view: View) => void
   onSuccess: (auth: AuthResponse) => void
 }) {
+  const captchaRef = useRef<CaptchaFieldHandle | null>(null)
+  const [captchaToken, setCaptchaToken] = useState("")
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
@@ -598,10 +598,19 @@ function AuthView({
   async function submitAuth(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError("")
+
+    if (!captchaToken) {
+      setError("Silakan centang verifikasi reCAPTCHA terlebih dahulu.")
+      return
+    }
+
     setSubmitting(true)
 
     const formData = new FormData(event.currentTarget)
-    const payload = Object.fromEntries(formData.entries())
+    const payload: Record<string, unknown> = {
+      ...Object.fromEntries(formData.entries()),
+      captchaToken,
+    }
 
     try {
       const response = await fetch(`/api/auth/${mode}`, {
@@ -612,13 +621,16 @@ function AuthView({
       const result = await response.json()
 
       if (!response.ok) {
+        captchaRef.current?.reset()
         throw new Error(result.message || "Autentikasi gagal.")
       }
+
+      captchaRef.current?.reset()
 
       if (typeof result?.challengeId === "string") {
         setOtpChallenge({
           challengeId: result.challengeId,
-          email: String(payload.email || ""),
+          email: typeof payload.email === "string" ? payload.email : "",
         })
         return
       }
@@ -891,6 +903,11 @@ function AuthView({
                 </label>
                 {!isRegister && <button type="button">Lupa kata sandi?</button>}
               </div>
+              <CaptchaField
+                ref={captchaRef}
+                onTokenChange={setCaptchaToken}
+                className="auth-captcha"
+              />
               {error && (
                 <p className="auth-error" role="alert">
                   {error}
@@ -1155,10 +1172,10 @@ function Dashboard({
                                 <span>
                                   {loan.dueAt
                                     ? `Jatuh tempo ${new Intl.DateTimeFormat(
-                                        "id-ID",
-                                      ).format(
-                                        new Date(`${loan.dueAt}T00:00:00`),
-                                      )}`
+                                      "id-ID",
+                                    ).format(
+                                      new Date(`${loan.dueAt}T00:00:00`),
+                                    )}`
                                     : "Tanggal jatuh tempo belum tersedia"}
                                 </span>
                                 {loan.dueLabel && (
@@ -1270,10 +1287,10 @@ function Dashboard({
                     <dd>
                       {profile.memberSince
                         ? new Intl.DateTimeFormat("id-ID", {
-                            day: "numeric",
-                            month: "long",
-                            year: "numeric",
-                          }).format(new Date(`${profile.memberSince}T00:00:00`))
+                          day: "numeric",
+                          month: "long",
+                          year: "numeric",
+                        }).format(new Date(`${profile.memberSince}T00:00:00`))
                         : "Data belum tersedia"}
                     </dd>
                   </div>
@@ -1327,32 +1344,31 @@ function Dashboard({
                               {loan.status === "menunggu_pengambilan"
                                 ? loan.pickupExpiresAt
                                   ? `Ambil sebelum ${new Intl.DateTimeFormat(
-                                      "id-ID",
-                                      { dateStyle: "long", timeStyle: "short" },
-                                    ).format(new Date(loan.pickupExpiresAt))}`
+                                    "id-ID",
+                                    { dateStyle: "long", timeStyle: "short" },
+                                  ).format(new Date(loan.pickupExpiresAt))}`
                                   : "Menunggu diambil di perpustakaan"
                                 : loan.status === "dikembalikan" && loan.returnedAt
                                   ? `Dikembalikan ${new Intl.DateTimeFormat(
-                                      "id-ID",
-                                    ).format(
-                                      new Date(`${loan.returnedAt}T00:00:00`),
-                                    )}`
+                                    "id-ID",
+                                  ).format(
+                                    new Date(`${loan.returnedAt}T00:00:00`),
+                                  )}`
                                   : loan.dueAt
                                     ? `Jatuh tempo ${new Intl.DateTimeFormat(
-                                        "id-ID",
-                                      ).format(
-                                        new Date(`${loan.dueAt}T00:00:00`),
-                                      )}`
+                                      "id-ID",
+                                    ).format(
+                                      new Date(`${loan.dueAt}T00:00:00`),
+                                    )}`
                                     : "Tanggal jatuh tempo belum tersedia"}
                             </span>
                             <b
-                              className={`loan-status ${
-                                loan.status === "menunggu_pengambilan"
-                                  ? "pending"
-                                  : loan.status === "dipinjam"
-                                    ? "active"
-                                    : "returned"
-                              }`}
+                              className={`loan-status ${loan.status === "menunggu_pengambilan"
+                                ? "pending"
+                                : loan.status === "dipinjam"
+                                  ? "active"
+                                  : "returned"
+                                }`}
                             >
                               {loan.status === "menunggu_pengambilan"
                                 ? "Menunggu diambil"
@@ -1399,9 +1415,9 @@ export default function App() {
       const parsed: unknown = JSON.parse(stored)
       return Array.isArray(parsed)
         ? parsed.filter(
-            (term): term is string =>
-              typeof term === "string" && term.trim().length > 0,
-          ).slice(0, 5)
+          (term): term is string =>
+            typeof term === "string" && term.trim().length > 0,
+        ).slice(0, 5)
         : []
     } catch (error) {
       console.error("Riwayat pencarian tersimpan tidak dapat dibaca.", error)
@@ -1438,8 +1454,6 @@ export default function App() {
   const [selectedBook, setSelectedBook] = useState<CatalogBook | null>(null)
   const [coverPreview, setCoverPreview] = useState<CatalogBook | null>(null)
   const [pdfUrl, setPdfUrl] = useState("")
-  const [pdfLoading, setPdfLoading] = useState(false)
-  const [pdfError, setPdfError] = useState("")
   const [pickupBookedId, setPickupBookedId] = useState<number | null>(null)
   const [pickupCode, setPickupCode] = useState("")
   const [pickupSubmitting, setPickupSubmitting] = useState(false)
@@ -1451,9 +1465,9 @@ export default function App() {
       const parsed: unknown = JSON.parse(stored)
       return Array.isArray(parsed)
         ? parsed.filter(
-            (id): id is number =>
-              typeof id === "number" && Number.isSafeInteger(id) && id > 0,
-          )
+          (id): id is number =>
+            typeof id === "number" && Number.isSafeInteger(id) && id > 0,
+        )
         : []
     } catch (error) {
       console.error("Status baca tersimpan tidak dapat dibaca.", error)
@@ -1462,7 +1476,7 @@ export default function App() {
   })
   const pdfRequest = useRef<AbortController | null>(null)
   const shelfStripRef = useRef<HTMLDivElement | null>(null)
-  const [readerId, setReaderId] = useState<number | null>(() => {
+  const [readerId] = useState<number | null>(() => {
     const value = new URLSearchParams(window.location.search).get("read")
     const id = Number(value)
     return Number.isSafeInteger(id) && id > 0 ? id : null
@@ -1646,7 +1660,6 @@ export default function App() {
     }
   }, [])
 
-  // Stok dari admin ikut diperbarui: tiap 30 detik dan saat tab dibuka lagi.
   useEffect(() => {
     let active = true
 
@@ -1976,7 +1989,6 @@ export default function App() {
         throw new Error(result.message || "Permintaan tidak dapat dibuat.")
       }
 
-      // Stok di katalog ikut berubah sesuai data terbaru dari server.
       const nextStock = {
         stock: result.book.stock as number,
         activeLoans: result.book.activeLoans as number,
@@ -1992,9 +2004,7 @@ export default function App() {
       )
       setPickupCode(result.code)
       setPickupBookedId(book.id)
-      // Muat ulang daftar pinjaman supaya permintaan + kode muncul di akun.
       setDashboardReloadKey((key) => key + 1)
-      // Ringkasan Rak Saya tidak berubah: buku yang diminta tidak masuk rak.
     } catch (requestError) {
       showToast(
         requestError instanceof Error
@@ -2023,8 +2033,6 @@ export default function App() {
     setSelectedBook(null)
     setCoverPreview(null)
     setPdfUrl("")
-    setPdfLoading(false)
-    setPdfError("")
     setPickupBookedId(null)
     setPickupCode("")
   }
@@ -2034,49 +2042,7 @@ export default function App() {
     pdfRequest.current = null
     setSelectedBook(book)
     setPdfUrl("")
-    setPdfLoading(false)
-    setPdfError("")
     setPickupBookedId(null)
-  }
-
-  async function readEbook(book: CatalogBook) {
-    pdfRequest.current?.abort()
-    const controller = new AbortController()
-    pdfRequest.current = controller
-    setPdfLoading(true)
-    setPdfError("")
-    setPdfUrl("")
-
-    try {
-      const response = await fetch(`/api/books/${book.id}/pdf`, {
-        signal: controller.signal,
-      })
-      if (!response.ok) {
-        const result = await response.json()
-        throw new Error(result.message || "PDF tidak dapat dibuka.")
-      }
-
-      const pdf = await response.blob()
-      setPdfUrl(URL.createObjectURL(pdf))
-    } catch (requestError) {
-      if (
-        !(
-          requestError instanceof DOMException &&
-          requestError.name === "AbortError"
-        )
-      ) {
-        setPdfError(
-          requestError instanceof Error
-            ? requestError.message
-            : "Tidak dapat menghubungi server.",
-        )
-      }
-    } finally {
-      if (pdfRequest.current === controller) {
-        pdfRequest.current = null
-        setPdfLoading(false)
-      }
-    }
   }
 
   if (readerId) {
@@ -2198,9 +2164,8 @@ export default function App() {
               <h3>Sinopsis</h3>
               <p>{selectedBook.synopsis || "Sinopsis buku belum tersedia."}</p>
               <button
-                className={`book-dialog-save ${
-                  saved.includes(selectedBook.id) ? "saved" : ""
-                }`}
+                className={`book-dialog-save ${saved.includes(selectedBook.id) ? "saved" : ""
+                  }`}
                 onClick={() => toggleSavedBook(selectedBook)}
                 disabled={savingBookIds.includes(selectedBook.id)}
               >
@@ -2249,7 +2214,7 @@ export default function App() {
                 )
               ) : selectedBook.type === "Fisik" ? (
                 selectedBook.available === 0 &&
-                pickupBookedId !== selectedBook.id ? (
+                  pickupBookedId !== selectedBook.id ? (
                   <div className="pickup-card pickup-card-unavailable" role="status">
                     <span className="book-stock-status is-empty">
                       <i /> Stok habis
@@ -2298,9 +2263,8 @@ export default function App() {
                         <h3>UPT Perpustakaan UNS</h3>
                       </div>
                       <span
-                        className={`pickup-open ${
-                          getOpenStatus().open ? "" : "is-closed"
-                        }`}
+                        className={`pickup-open ${getOpenStatus().open ? "" : "is-closed"
+                          }`}
                       >
                         {getOpenStatus().badge}
                       </span>
@@ -2482,11 +2446,10 @@ export default function App() {
         <div className="header-actions">
           <button
             className="icon-button notification"
-            aria-label={`Buka pemberitahuan${
-              unreadNotificationCount
-                ? `, ${unreadNotificationCount} belum dibaca`
-                : ""
-            }`}
+            aria-label={`Buka pemberitahuan${unreadNotificationCount
+              ? `, ${unreadNotificationCount} belum dibaca`
+              : ""
+              }`}
             aria-expanded={notificationsOpen}
             onClick={() => {
               setNotificationsOpen(!notificationsOpen)
@@ -2530,11 +2493,10 @@ export default function App() {
               </div>
               {pickupBookedId && (
                 <button
-                  className={`notification-item ${
-                    readNotificationIds.includes(`pickup-${pickupBookedId}`)
-                      ? "read"
-                      : ""
-                  }`}
+                  className={`notification-item ${readNotificationIds.includes(`pickup-${pickupBookedId}`)
+                    ? "read"
+                    : ""
+                    }`}
                   type="button"
                   onClick={() => {
                     markNotificationAsRead(`pickup-${pickupBookedId}`)
@@ -2557,11 +2519,10 @@ export default function App() {
               )}
               {books.slice(0, 3).map((book) => (
                 <button
-                  className={`notification-item ${
-                    readNotificationIds.includes(`book-${book.id}`)
-                      ? "read"
-                      : ""
-                  }`}
+                  className={`notification-item ${readNotificationIds.includes(`book-${book.id}`)
+                    ? "read"
+                    : ""
+                    }`}
                   type="button"
                   key={book.id}
                   onClick={() => {
@@ -2773,51 +2734,51 @@ export default function App() {
                 const heroBooks = books.length ? books : covers
                 const slideIndex = heroSlide % heroBooks.length
                 return (
-              <div className="hero-showcase" aria-label="Buku populer">
-                <span className="trend-label">
-                  Populer minggu ini <b>{String(heroBooks.length).padStart(2, "0")}</b>
-                </span>
-                <div className="hero-covers">
-                  <div className="hero-book hero-book-left">
-                    <BookCover book={heroBooks[(slideIndex + 1) % heroBooks.length]} />
+                  <div className="hero-showcase" aria-label="Buku populer">
+                    <span className="trend-label">
+                      Populer minggu ini <b>{String(heroBooks.length).padStart(2, "0")}</b>
+                    </span>
+                    <div className="hero-covers">
+                      <div className="hero-book hero-book-left">
+                        <BookCover book={heroBooks[(slideIndex + 1) % heroBooks.length]} />
+                      </div>
+                      <div className="hero-book hero-book-center">
+                        <BookCover book={heroBooks[slideIndex]} />
+                      </div>
+                      <div className="hero-book hero-book-right">
+                        <BookCover
+                          book={heroBooks[(slideIndex + 4) % heroBooks.length]}
+                        />
+                      </div>
+                    </div>
+                    <div className="carousel-meta">
+                      <span>{String(slideIndex + 1).padStart(2, "0")}</span>
+                      <div className="carousel-line">
+                        <i />
+                      </div>
+                      <span>{String(heroBooks.length).padStart(2, "0")}</span>
+                      <div className="carousel-buttons">
+                        <button
+                          aria-label="Buku sebelumnya"
+                          onClick={() =>
+                            setHeroSlide(
+                              (slide) => (slide - 1 + heroBooks.length) % heroBooks.length,
+                            )
+                          }
+                        >
+                          ←
+                        </button>
+                        <button
+                          aria-label="Buku berikutnya"
+                          onClick={() =>
+                            setHeroSlide((slide) => (slide + 1) % heroBooks.length)
+                          }
+                        >
+                          →
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                  <div className="hero-book hero-book-center">
-                    <BookCover book={heroBooks[slideIndex]} />
-                  </div>
-                  <div className="hero-book hero-book-right">
-                    <BookCover
-                      book={heroBooks[(slideIndex + 4) % heroBooks.length]}
-                    />
-                  </div>
-                </div>
-                <div className="carousel-meta">
-                  <span>{String(slideIndex + 1).padStart(2, "0")}</span>
-                  <div className="carousel-line">
-                    <i />
-                  </div>
-                  <span>{String(heroBooks.length).padStart(2, "0")}</span>
-                  <div className="carousel-buttons">
-                    <button
-                      aria-label="Buku sebelumnya"
-                      onClick={() =>
-                        setHeroSlide(
-                          (slide) => (slide - 1 + heroBooks.length) % heroBooks.length,
-                        )
-                      }
-                    >
-                      ←
-                    </button>
-                    <button
-                      aria-label="Buku berikutnya"
-                      onClick={() =>
-                        setHeroSlide((slide) => (slide + 1) % heroBooks.length)
-                      }
-                    >
-                      →
-                    </button>
-                  </div>
-                </div>
-              </div>
                 )
               })()}
               <div className="hero-index">
@@ -2960,140 +2921,138 @@ export default function App() {
                     </nav>
                   </aside>
                   <div className="catalog-results">
-                  {filtered.length ? (
-                    <>
-                    <div className="catalog-summary">
-                      Menampilkan {Math.min((currentPage - 1) * pageSize + 1, filtered.length)}–{Math.min(currentPage * pageSize, filtered.length)} dari {filtered.length} buku
-                    </div>
-                    {stockPreview && (
-                      <p className="stock-preview-note">
-                        Stok yang tampil adalah pratinjau sementara dan akan
-                        mengikuti data backend setelah tersedia.
-                      </p>
-                    )}
-                    <div
-                      className="book-grid"
-                      key={`${activeGenre}-${digital}-${currentPage}-${query}`}
-                    >
-                  {visibleBooks.map((book, index) => (
-                    <article
-                      className={`book-card book-card-${index + 1}`}
-                      key={book.id}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`Lihat detail ${book.title.replace(/\n/g, " ")} oleh ${book.author}`}
-                      onClick={() => openBookDetails(book)}
-                      onKeyDown={(event) => {
-                        if (
-                          event.target === event.currentTarget &&
-                          (event.key === "Enter" || event.key === " ")
-                        ) {
-                          event.preventDefault()
-                          openBookDetails(book)
-                        }
-                      }}
-                    >
-                      <div className="book-visual">
-                        <div className={`book-glow ${book.className}`} />
-                        <BookCover book={book} />
-                        <button
-                          className={`save-button ${
-                            saved.includes(book.id) ? "saved" : ""
-                          }`}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            toggleSavedBook(book)
-                          }}
-                          disabled={savingBookIds.includes(book.id)}
-                          aria-label={
-                            saved.includes(book.id)
-                              ? "Hapus buku dari rak"
-                              : signedIn
-                                ? "Simpan buku ke rak"
-                                : "Masuk untuk menyimpan buku ke rak"
-                          }
-                        >
-                          <Icon name="bookmark" size={17} />
-                        </button>
-                      </div>
-                      <div className="book-info">
-                        <div className="book-tags">
-                          <span>{book.genre}</span>
-                          <span>★ {book.rating}</span>
+                    {filtered.length ? (
+                      <>
+                        <div className="catalog-summary">
+                          Menampilkan {Math.min((currentPage - 1) * pageSize + 1, filtered.length)}–{Math.min(currentPage * pageSize, filtered.length)} dari {filtered.length} buku
                         </div>
-                        <h3>{book.title.replace(/\n/g, " ")}</h3>
-                        <p>{book.author}</p>
-                        <div className="book-action">
-                          {book.type === "Fisik" ? (
-                            <span
-                              className={`book-stock-status ${
-                                book.available === 0
-                                  ? "is-empty"
-                                  : book.available === undefined
-                                    ? "is-unknown"
-                                    : ""
-                              }`}
+                        {stockPreview && (
+                          <p className="stock-preview-note">
+                            Stok yang tampil adalah pratinjau sementara dan akan
+                            mengikuti data backend setelah tersedia.
+                          </p>
+                        )}
+                        <div
+                          className="book-grid"
+                          key={`${activeGenre}-${digital}-${currentPage}-${query}`}
+                        >
+                          {visibleBooks.map((book, index) => (
+                            <article
+                              className={`book-card book-card-${index + 1}`}
+                              key={book.id}
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`Lihat detail ${book.title.replace(/\n/g, " ")} oleh ${book.author}`}
+                              onClick={() => openBookDetails(book)}
+                              onKeyDown={(event) => {
+                                if (
+                                  event.target === event.currentTarget &&
+                                  (event.key === "Enter" || event.key === " ")
+                                ) {
+                                  event.preventDefault()
+                                  openBookDetails(book)
+                                }
+                              }}
                             >
-                              <i />
-                              {book.available === 0
-                                ? "Stok habis"
-                                : book.available === undefined
-                                  ? "Stok belum tersambung"
-                                  : `${book.available} tersedia`}
-                            </span>
-                          ) : (
-                            <span>
-                              <i /> {book.type} instan
-                            </span>
-                          )}
-                          <button
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              openBookDetails(book)
-                            }}
-                          >
-                            Lihat detail <Icon name="arrow" size={15} />
-                          </button>
+                              <div className="book-visual">
+                                <div className={`book-glow ${book.className}`} />
+                                <BookCover book={book} />
+                                <button
+                                  className={`save-button ${saved.includes(book.id) ? "saved" : ""
+                                    }`}
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    toggleSavedBook(book)
+                                  }}
+                                  disabled={savingBookIds.includes(book.id)}
+                                  aria-label={
+                                    saved.includes(book.id)
+                                      ? "Hapus buku dari rak"
+                                      : signedIn
+                                        ? "Simpan buku ke rak"
+                                        : "Masuk untuk menyimpan buku ke rak"
+                                  }
+                                >
+                                  <Icon name="bookmark" size={17} />
+                                </button>
+                              </div>
+                              <div className="book-info">
+                                <div className="book-tags">
+                                  <span>{book.genre}</span>
+                                  <span>★ {book.rating}</span>
+                                </div>
+                                <h3>{book.title.replace(/\n/g, " ")}</h3>
+                                <p>{book.author}</p>
+                                <div className="book-action">
+                                  {book.type === "Fisik" ? (
+                                    <span
+                                      className={`book-stock-status ${book.available === 0
+                                        ? "is-empty"
+                                        : book.available === undefined
+                                          ? "is-unknown"
+                                          : ""
+                                        }`}
+                                    >
+                                      <i />
+                                      {book.available === 0
+                                        ? "Stok habis"
+                                        : book.available === undefined
+                                          ? "Stok belum tersambung"
+                                          : `${book.available} tersedia`}
+                                    </span>
+                                  ) : (
+                                    <span>
+                                      <i /> {book.type} instan
+                                    </span>
+                                  )}
+                                  <button
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      openBookDetails(book)
+                                    }}
+                                  >
+                                    Lihat detail <Icon name="arrow" size={15} />
+                                  </button>
+                                </div>
+                              </div>
+                            </article>
+                          ))}
                         </div>
+                        {pageCount > 1 && (
+                          <nav className="catalog-pagination" aria-label="Halaman hasil katalog">
+                            <button
+                              onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                              disabled={currentPage === 1}
+                            >
+                              Sebelumnya
+                            </button>
+                            <span>Halaman {currentPage} dari {pageCount}</span>
+                            <button
+                              onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}
+                              disabled={currentPage === pageCount}
+                            >
+                              Berikutnya
+                            </button>
+                          </nav>
+                        )}
+                      </>
+                    ) : (
+                      <div className="empty-state">
+                        <Icon name="search" size={28} />
+                        <h3>Buku tidak ditemukan</h3>
+                        <p>Coba genre lain atau hapus kata pencarian.</p>
+                        <button
+                          onClick={() => {
+                            setQuery("")
+                            setActiveGenre("Semua")
+                            setDigital(false)
+                            setCurrentPage(1)
+                          }}
+                        >
+                          Atur ulang filter
+                        </button>
                       </div>
-                    </article>
-                  ))}
-                    </div>
-                    {pageCount > 1 && (
-                      <nav className="catalog-pagination" aria-label="Halaman hasil katalog">
-                        <button
-                          onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
-                          disabled={currentPage === 1}
-                        >
-                          Sebelumnya
-                        </button>
-                        <span>Halaman {currentPage} dari {pageCount}</span>
-                        <button
-                          onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}
-                          disabled={currentPage === pageCount}
-                        >
-                          Berikutnya
-                        </button>
-                      </nav>
                     )}
-                    </>
-                  ) : (
-                <div className="empty-state">
-                  <Icon name="search" size={28} />
-                  <h3>Buku tidak ditemukan</h3>
-                  <p>Coba genre lain atau hapus kata pencarian.</p>
-                  <button
-                    onClick={() => {
-                      setQuery("")
-                      setActiveGenre("Semua")
-                      setDigital(false)
-                      setCurrentPage(1)
-                    }}
-                  >
-                    Atur ulang filter
-                  </button>
-                </div>
-                  )}
                   </div>
                 </div>
               )}

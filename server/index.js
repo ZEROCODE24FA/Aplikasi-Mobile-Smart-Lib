@@ -15,6 +15,9 @@ import { createUserRoutes } from "./user-routes.js"
 import { expireStalePickups, HOLDING_STATUSES_SQL } from "./pickups.js"
 import { getDbConfig } from "./db-config.js"
 import { hashPassword, validatePassword, verifyPassword } from "./password-security.js"
+// --- [RECAPTCHA START: import helper verifikasi] ---
+import { verifyRecaptchaToken } from "./captcha-verify.js"
+// --- [RECAPTCHA END: import helper verifikasi] ---
 
 const app = express()
 const port = Number(process.env.PORT || 3001)
@@ -38,22 +41,39 @@ const smtpFrom = process.env.SMTP_FROM?.trim()
 const smtpPort = Number(process.env.SMTP_PORT || 587)
 const otpTransport =
   smtpHost &&
-  smtpUser &&
-  smtpPassword &&
-  smtpFrom &&
-  Number.isInteger(smtpPort) &&
-  smtpPort > 0 &&
-  smtpPort <= 65535
+    smtpUser &&
+    smtpPassword &&
+    smtpFrom &&
+    Number.isInteger(smtpPort) &&
+    smtpPort > 0 &&
+    smtpPort <= 65535
     ? nodemailer.createTransport({
-        host: smtpHost,
-        port: smtpPort,
-        secure: process.env.SMTP_SECURE === "true" || smtpPort === 465,
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
-        auth: { user: smtpUser, pass: smtpPassword },
-      })
+      host: smtpHost,
+      port: smtpPort,
+      secure: process.env.SMTP_SECURE === "true" || smtpPort === 465,
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
+      auth: { user: smtpUser, pass: smtpPassword },
+    })
     : null
+
+// --- [RECAPTCHA START: fungsi enforceCaptcha] ---
+async function enforceCaptcha(request, response) {
+  const token = request.body?.captchaToken
+  const ip =
+    request.headers["x-forwarded-for"]?.toString().split(",")[0]?.trim() ||
+    request.socket?.remoteAddress ||
+    ""
+
+  const result = await verifyRecaptchaToken(token, ip)
+  if (!result.ok) {
+    response.status(result.status).json({ message: result.message })
+    return false
+  }
+  return true
+}
+// --- [RECAPTCHA END: fungsi enforceCaptcha] ---
 
 function hashEmailOtp(challengeId, code) {
   return createHmac("sha256", jwtSecret)
@@ -209,13 +229,13 @@ app.get("/api/books", async (_request, response, next) => {
         // Stok hanya berlaku untuk buku fisik; E-Book tidak punya stok.
         ...(normalizedType === "Fisik"
           ? {
-              stock: Number(book.stock),
-              activeLoans: Number(book.active_loans),
-              available: Math.max(
-                Number(book.stock) - Number(book.active_loans),
-                0,
-              ),
-            }
+            stock: Number(book.stock),
+            activeLoans: Number(book.active_loans),
+            available: Math.max(
+              Number(book.stock) - Number(book.active_loans),
+              0,
+            ),
+          }
           : {}),
         action:
           normalizedType === "Fisik"
@@ -317,6 +337,10 @@ app.use("/api/auth", authLimiter)
 
 app.post("/api/auth/register", async (request, response, next) => {
   try {
+    // --- [RECAPTCHA START: cek captcha saat registrasi] ---
+    if (!(await enforceCaptcha(request, response))) return
+    // --- [RECAPTCHA END: cek captcha saat registrasi] ---
+
     const { firstName, lastName, email, password, phone } = request.body || {}
 
     const normalizedEmail =
@@ -382,6 +406,10 @@ app.post("/api/auth/register", async (request, response, next) => {
 
 app.post("/api/auth/login", async (request, response, next) => {
   try {
+    // --- [RECAPTCHA START: cek captcha saat login] ---
+    if (!(await enforceCaptcha(request, response))) return
+    // --- [RECAPTCHA END: cek captcha saat login] ---
+
     const { email, password } = request.body || {}
 
     const normalizedEmail =
