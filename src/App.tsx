@@ -594,9 +594,25 @@ function AuthView({
     email: string
   } | null>(null)
   const isRegister = mode === "register"
+  const [lockSecondsLeft, setLockSecondsLeft] = useState(0)
+
+  useEffect(() => {
+    if (lockSecondsLeft <= 0) return
+    const timer = window.setInterval(() => {
+      setLockSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [lockSecondsLeft])
+
+  function formatCountdown(seconds: number) {
+    const mins = String(Math.floor(seconds / 60)).padStart(2, "0")
+    const secs = String(seconds % 60).padStart(2, "0")
+    return `${mins}:${secs}`
+  }
 
   async function submitAuth(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!isRegister && lockSecondsLeft > 0) return
     setError("")
 
     if (!captchaToken) {
@@ -622,10 +638,17 @@ function AuthView({
 
       if (!response.ok) {
         captchaRef.current?.reset()
+        if (
+          typeof result?.retryAfterSeconds === "number" &&
+          result.retryAfterSeconds > 0
+        ) {
+          setLockSecondsLeft(Math.ceil(result.retryAfterSeconds))
+        }
         throw new Error(result.message || "Autentikasi gagal.")
       }
 
       captchaRef.current?.reset()
+      setLockSecondsLeft(0)
 
       if (typeof result?.challengeId === "string") {
         setOtpChallenge({
@@ -913,16 +936,23 @@ function AuthView({
                   {error}
                 </p>
               )}
+              {!isRegister && lockSecondsLeft > 0 && (
+                <p className="auth-error" role="status">
+                  Akun dikunci sementara. Tunggu {formatCountdown(lockSecondsLeft)} untuk mencoba lagi.
+                </p>
+              )}
               <button
                 className="auth-submit"
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || (!isRegister && lockSecondsLeft > 0)}
               >
                 {submitting
                   ? "Memproses..."
-                  : isRegister
-                    ? "Kirim kode verifikasi"
-                    : "Kirim kode ke email"}
+                  : !isRegister && lockSecondsLeft > 0
+                    ? `Tunggu ${formatCountdown(lockSecondsLeft)}`
+                    : isRegister
+                      ? "Kirim kode verifikasi"
+                      : "Kirim kode ke email"}
                 <Icon name="arrow" size={18} />
               </button>
             </form>
