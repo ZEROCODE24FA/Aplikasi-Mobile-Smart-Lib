@@ -3,6 +3,14 @@ import { rateLimit } from "express-rate-limit"
 import jwt from "jsonwebtoken"
 import { verifyPassword } from "./password-security.js"
 import { logEvent } from "./activity-log.js"
+import {
+  formatRemainingDuration,
+  getActiveLockStatus,
+  LOCKOUT_DURATION_MINUTES,
+  MAX_FAILED_LOGIN_ATTEMPTS,
+  recordFailedLoginAttempt,
+  resetLoginLockout,
+} from "./account-lockout.js"
 
 // Token admin memakai "audience" khusus dan klaim role, sehingga:
 // - token anggota (hanya punya "sub") tidak bisa dipakai di endpoint admin
@@ -15,7 +23,7 @@ export function createAdminAuth({ pool, jwtSecret }) {
 
   const loginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: 5,
+    limit: 30,
     skipSuccessfulRequests: true,
     standardHeaders: "draft-8",
     legacyHeaders: false,
@@ -80,22 +88,94 @@ export function createAdminAuth({ pool, jwtSecret }) {
         [normalizedEmail],
       )
       const admin = rows[0]
+
+      if (admin) {
+        const lockStatus = await getActiveLockStatus(pool, "admins", admin.id)
+        if (lockStatus.isLocked) {
+          await logEvent({
+            level: "warn",
+            type: "AUTH_FAILURE",
+            message: "Login admin ditolak: akun masih terkunci",
+            request,
+            status: 423,
+            actor: { type: "admin", id: admin.id, email: normalizedEmail },
+            details: {
+              reason: "akun_terkunci",
+              retryAfterSeconds: lockStatus.retryAfterSeconds,
+            },
+          })
+          return response
+            .status(423)
+            .set("Retry-After", String(lockStatus.retryAfterSeconds))
+            .json({
+              message: `Akun admin terkunci sementara. Silakan coba lagi dalam ${formatRemainingDuration(lockStatus.retryAfterSeconds)}.`,
+              retryAfterSeconds: lockStatus.retryAfterSeconds,
+            })
+        }
+      }
+
       const valid = await verifyPassword(password, admin?.password_hash)
 
       if (!admin || !valid) {
+        if (admin) {
+          const lockResult = await recordFailedLoginAttempt(pool, "admins", admin.id)
+
+          if (lockResult.locked) {
+            await logEvent({
+              level: "warn",
+              type: "AUTH_FAILURE",
+              message: `Akun admin dikunci ${LOCKOUT_DURATION_MINUTES} menit setelah ${MAX_FAILED_LOGIN_ATTEMPTS} kali salah sandi`,
+              request,
+              status: 423,
+              actor: { type: "admin", id: admin.id, email: normalizedEmail },
+              details: {
+                reason: "akun_dikunci_sementara",
+                attempts: lockResult.attempts,
+                retryAfterSeconds: lockResult.retryAfterSeconds,
+              },
+            })
+            return response
+              .status(423)
+              .set("Retry-After", String(lockResult.retryAfterSeconds))
+              .json({
+                message: `Anda sudah ${MAX_FAILED_LOGIN_ATTEMPTS} kali salah memasukkan kata sandi. Akun dikunci selama ${LOCKOUT_DURATION_MINUTES} menit.`,
+                retryAfterSeconds: lockResult.retryAfterSeconds,
+              })
+          }
+
+          await logEvent({
+            level: "warn",
+            type: "AUTH_FAILURE",
+            message: "Login admin gagal",
+            request,
+            status: 401,
+            actor: { type: "admin", id: admin.id, email: normalizedEmail },
+            details: {
+              reason: "password_salah",
+              attempts: lockResult.attempts,
+              remainingAttempts: lockResult.remainingAttempts,
+            },
+          })
+          return response.status(401).json({
+            message: `Email atau kata sandi admin salah. Sisa percobaan: ${lockResult.remainingAttempts} kali lagi sebelum dikunci ${LOCKOUT_DURATION_MINUTES} menit.`,
+          })
+        }
+
         await logEvent({
           level: "warn",
           type: "AUTH_FAILURE",
           message: "Login admin gagal",
           request,
           status: 401,
-          actor: { type: "admin", id: admin?.id ?? null, email: normalizedEmail },
-          details: { reason: admin ? "password_salah" : "email_tidak_terdaftar_atau_nonaktif" },
+          actor: { type: "admin", id: null, email: normalizedEmail },
+          details: { reason: "email_tidak_terdaftar_atau_nonaktif" },
         })
         return response
           .status(401)
           .json({ message: "Email atau kata sandi admin salah." })
       }
+
+      await resetLoginLockout(pool, "admins", admin.id)
 
       await pool.execute(
         "UPDATE admins SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?",

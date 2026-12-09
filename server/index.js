@@ -25,6 +25,14 @@ import {
   logEvent,
   logServerError,
 } from "./activity-log.js"
+import {
+  formatRemainingDuration,
+  getActiveLockStatus,
+  LOCKOUT_DURATION_MINUTES,
+  MAX_FAILED_LOGIN_ATTEMPTS,
+  recordFailedLoginAttempt,
+  resetLoginLockout,
+} from "./account-lockout.js"
 
 const app = express()
 const port = Number(process.env.PORT || 3001)
@@ -344,7 +352,7 @@ app.get("/api/books/:id/pdf", requireUser, async (request, response, next) => {
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 10,
+  limit: 40,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { message: "Terlalu banyak percobaan. Coba lagi beberapa saat." },
@@ -445,23 +453,95 @@ app.post("/api/auth/login", async (request, response, next) => {
 
     const user = rows[0]
 
+    if (user) {
+      const lockStatus = await getActiveLockStatus(pool, "users", user.id)
+      if (lockStatus.isLocked) {
+        await logEvent({
+          level: "warn",
+          type: "AUTH_FAILURE",
+          message: "Login anggota ditolak: akun masih terkunci",
+          request,
+          status: 423,
+          actor: { type: "user", id: user.id, email: normalizedEmail },
+          details: {
+            reason: "akun_terkunci",
+            retryAfterSeconds: lockStatus.retryAfterSeconds,
+          },
+        })
+        return response
+          .status(423)
+          .set("Retry-After", String(lockStatus.retryAfterSeconds))
+          .json({
+            message: `Akun terkunci sementara karena terlalu banyak percobaan gagal. Silakan coba lagi dalam ${formatRemainingDuration(lockStatus.retryAfterSeconds)}.`,
+            retryAfterSeconds: lockStatus.retryAfterSeconds,
+          })
+      }
+    }
+
     // Password Security: bandingkan lewat bcrypt, bukan perbandingan langsung
     const passwordOk = await verifyPassword(password, user?.password_hash)
 
     if (!user || !passwordOk) {
+      if (user) {
+        const lockResult = await recordFailedLoginAttempt(pool, "users", user.id)
+
+        if (lockResult.locked) {
+          await logEvent({
+            level: "warn",
+            type: "AUTH_FAILURE",
+            message: `Akun anggota dikunci ${LOCKOUT_DURATION_MINUTES} menit setelah ${MAX_FAILED_LOGIN_ATTEMPTS} kali salah sandi`,
+            request,
+            status: 423,
+            actor: { type: "user", id: user.id, email: normalizedEmail },
+            details: {
+              reason: "akun_dikunci_sementara",
+              attempts: lockResult.attempts,
+              retryAfterSeconds: lockResult.retryAfterSeconds,
+            },
+          })
+          return response
+            .status(423)
+            .set("Retry-After", String(lockResult.retryAfterSeconds))
+            .json({
+              message: `Anda sudah ${MAX_FAILED_LOGIN_ATTEMPTS} kali salah memasukkan kata sandi. Akun dikunci selama ${LOCKOUT_DURATION_MINUTES} menit.`,
+              retryAfterSeconds: lockResult.retryAfterSeconds,
+            })
+        }
+
+        await logEvent({
+          level: "warn",
+          type: "AUTH_FAILURE",
+          message: "Login anggota gagal",
+          request,
+          status: 401,
+          actor: { type: "user", id: user.id, email: normalizedEmail },
+          details: {
+            reason: "password_salah",
+            attempts: lockResult.attempts,
+            remainingAttempts: lockResult.remainingAttempts,
+          },
+        })
+
+        return response.status(401).json({
+          message: `Email atau kata sandi salah. Sisa percobaan: ${lockResult.remainingAttempts} kali lagi sebelum dikunci ${LOCKOUT_DURATION_MINUTES} menit.`,
+        })
+      }
+
       await logEvent({
         level: "warn",
         type: "AUTH_FAILURE",
         message: "Login anggota gagal",
         request,
         status: 401,
-        actor: { type: "user", id: user?.id ?? null, email: normalizedEmail },
-        details: { reason: user ? "password_salah" : "email_tidak_terdaftar" },
+        actor: { type: "user", id: null, email: normalizedEmail },
+        details: { reason: "email_tidak_terdaftar" },
       })
       return response
         .status(401)
         .json({ message: "Email atau kata sandi salah." })
     }
+
+    await resetLoginLockout(pool, "users", user.id)
 
     const challengeId = await createEmailOtpChallenge({
       purpose: "login",

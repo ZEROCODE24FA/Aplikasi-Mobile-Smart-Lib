@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { ADMIN_TOKEN_KEY } from "./auth";
 
 // Endpoint backend admin (server/admin-routes.js).
@@ -48,10 +48,25 @@ export default function AdminLogin() {
   const [remember, setRemember] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lockSecondsLeft, setLockSecondsLeft] = useState(0);
+
+  useEffect(() => {
+    if (lockSecondsLeft <= 0) return;
+    const timer = window.setInterval(() => {
+      setLockSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockSecondsLeft]);
+
+  function formatCountdown(seconds: number) {
+    const mins = String(Math.floor(seconds / 60)).padStart(2, "0");
+    const secs = String(seconds % 60).padStart(2, "0");
+    return `${mins}:${secs}`;
+  }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (loading) return;
+    if (loading || lockSecondsLeft > 0) return;
 
     if (!email.trim() || !password) {
       setError("Email dan kata sandi wajib diisi.");
@@ -70,8 +85,16 @@ export default function AdminLogin() {
 
       if (!res.ok) {
         const data = await res.json().catch(() => null);
+        if (
+          typeof data?.retryAfterSeconds === "number" &&
+          data.retryAfterSeconds > 0
+        ) {
+          setLockSecondsLeft(Math.ceil(data.retryAfterSeconds));
+        }
         throw new Error(data?.message ?? "Email atau kata sandi admin salah.");
       }
+
+      setLockSecondsLeft(0);
 
       const data = await res.json();
       try {
@@ -161,6 +184,11 @@ export default function AdminLogin() {
                 {error}
               </div>
             )}
+            {lockSecondsLeft > 0 && (
+              <div className="adm-alert" role="status">
+                Akun terkunci sementara. Tunggu {formatCountdown(lockSecondsLeft)} untuk mencoba lagi.
+              </div>
+            )}
 
             <label className="adm-label" htmlFor="adm-email">
               Alamat email
@@ -218,9 +246,19 @@ export default function AdminLogin() {
               <span className="adm-hint">Lupa sandi? Hubungi super admin.</span>
             </div>
 
-            <button className="adm-submit" type="submit" disabled={loading}>
-              <span>{loading ? "Memeriksa..." : "Masuk ke Dashboard Admin"}</span>
-              {!loading && <IconArrow />}
+            <button
+              className="adm-submit"
+              type="submit"
+              disabled={loading || lockSecondsLeft > 0}
+            >
+              <span>
+                {loading
+                  ? "Memeriksa..."
+                  : lockSecondsLeft > 0
+                    ? `Tunggu ${formatCountdown(lockSecondsLeft)}`
+                    : "Masuk ke Dashboard Admin"}
+              </span>
+              {!loading && lockSecondsLeft === 0 && <IconArrow />}
             </button>
           </form>
 
