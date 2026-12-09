@@ -11,6 +11,7 @@ export const PAGES: { id: string; label: string; icon: IconName }[] = [
   { id: "terlambat", label: "Terlambat", icon: "alert" },
   { id: "denda", label: "Manajemen Denda", icon: "alert" },
   { id: "pengguna", label: "Manajemen Pengguna", icon: "users" },
+  { id: "log", label: "Log Aktivitas", icon: "alert" },
 ];
 
 export default function Layout({
