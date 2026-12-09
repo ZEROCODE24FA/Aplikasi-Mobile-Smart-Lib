@@ -29,6 +29,9 @@ importers:
       mysql2:
         specifier: ^3.14.4
         version: 3.24.6(@types/node@22.19.17)
+      nodemailer:
+        specifier: ^10.6.4
+        version: 10.6.4
       pdfjs-dist:
         specifier: ^6.5.438
         version: 6.5.438
@@ -790,6 +793,10 @@ packages:
     engines: {node: '>= 8.0'}
     peerDependencies:
       '@types/node': '>= 8'
+
+  nodemailer@10.6.4:
+    resolution: {integrity: sha512-uyC6SAynzDI8ANWhtOHb0crABGYgcCGXDLaavYYIH/NqL8upzRfAL/SW8LXPPx93JVFAqKMV6TFTPTc1HfRvxQ==}
+    engines: {node: '>=20.0.0'}
 
   named-placeholders@1.1.6:
     resolution: {integrity: sha512-Tz09sEL2EEuv5fFowm419c1+a/jSMiBjI9gHxVLrVdbUkkNUUfjsVYs9pVZu5oCon/kmRh9TfLEObFtkVxmY0w==}
@@ -1602,6 +1609,8 @@ snapshots:
       lru.min: 1.1.5
       named-placeholders: 1.1.6
       sql-escaper: 1.7.0
+
+  nodemailer@10.6.4: {}
 
   named-placeholders@1.1.6:
     dependencies:

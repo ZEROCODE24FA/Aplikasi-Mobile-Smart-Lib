@@ -14,6 +14,15 @@ async function post(path, body) {
   return res.status
 }
 
+async function postJson(path, body) {
+  const res = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  return { status: res.status, body: await res.json() }
+}
+
 const check = (name, expected, actual) =>
   results.push({
     Skenario: name,
@@ -30,11 +39,37 @@ const user = (n, password) => ({
   password,
 })
 
-check("Register password valid", 201, await post("/api/auth/register", user(1, PASS)))
-check("Register user 2, password sama", 201, await post("/api/auth/register", user(2, PASS)))
+const smtpReady = [
+  process.env.SMTP_HOST,
+  process.env.SMTP_USER,
+  process.env.SMTP_PASSWORD,
+  process.env.SMTP_FROM,
+].every(Boolean)
+if (!smtpReady) {
+  check(
+    "Register tanpa SMTP tidak membuat akun",
+    503,
+    await post("/api/auth/register", user(1, PASS)),
+  )
+} else if (process.env.OTP_TEST_EMAIL) {
+  const registration = await postJson("/api/auth/register", {
+    ...user(1, PASS),
+    email: process.env.OTP_TEST_EMAIL,
+  })
+  check("Register mengirim OTP verifikasi", 202, registration.status)
+  check(
+    "Register belum membuat token sebelum OTP",
+    true,
+    typeof registration.body.challengeId === "string" &&
+      typeof registration.body.token === "undefined",
+  )
+} else {
+  console.log(
+    "Pendaftaran positif dilewati. Set OTP_TEST_EMAIL untuk mengirim OTP ke alamat uji.",
+  )
+}
 check("Register password pendek", 400, await post("/api/auth/register", user(3, "abc")))
 check("Register tanpa huruf besar/angka", 400, await post("/api/auth/register", user(4, "abcdefgh")))
-check("Login password benar", 200, await post("/api/auth/login", { email: user(1).email, password: PASS }))
 check("Login password salah", 401, await post("/api/auth/login", { email: user(1).email, password: "Salah12345" }))
 check("Login email tidak terdaftar", 401, await post("/api/auth/login", { email: `tidakada${stamp}@mail.com`, password: PASS }))
 
