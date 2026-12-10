@@ -11,6 +11,7 @@
 // =====================================================
 
 import express from "express"
+import { cleanSearch, likePattern, parsePagination } from "./sql-safety.js"
 import { daysDiff, todayString, toDateString } from "./date-utils.js"
 
 export function createFineRoutes({ pool, requireAdmin }) {
@@ -30,10 +31,8 @@ export function createFineRoutes({ pool, requireAdmin }) {
   // --------------------------------------------------
   router.get("/fines", requireAdmin, async (request, response, next) => {
     try {
-      const page = Math.max(1, parseInt(request.query.page) || 1)
-      const limit = Math.min(50, Math.max(1, parseInt(request.query.limit) || 10))
-      const offset = (page - 1) * limit
-      const search = typeof request.query.search === "string" ? request.query.search.trim() : ""
+      const { page, limit, offset } = parsePagination(request.query)
+      const search = cleanSearch(request.query.search)
       const status = typeof request.query.status === "string" ? request.query.status.trim() : ""
 
       const conditions = []
@@ -41,7 +40,7 @@ export function createFineRoutes({ pool, requireAdmin }) {
 
       if (search) {
         conditions.push("(u.full_name LIKE ? OR b.title LIKE ?)")
-        params.push(`%${search}%`, `%${search}%`)
+        params.push(likePattern(search), likePattern(search))
       }
       if (status === "belum_bayar" || status === "lunas") {
         conditions.push("f.status = ?")

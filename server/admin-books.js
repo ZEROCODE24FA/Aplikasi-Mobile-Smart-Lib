@@ -15,6 +15,7 @@
 // =====================================================
 
 import express from "express"
+import { cleanSearch, likePattern, parsePagination } from "./sql-safety.js"
 import { expireStalePickups, HOLDING_STATUSES_SQL } from "./pickups.js"
 
 const VALID_FORMATS = ["Fisik", "E-Book", "Buku Elektronik"]
@@ -102,11 +103,9 @@ export function createBookRoutes({ pool, requireAdmin }) {
     try {
       await expireStalePickups(pool)
 
-      const page = Math.max(1, parseInt(request.query.page) || 1)
-      const limit = Math.min(50, Math.max(1, parseInt(request.query.limit) || 10))
-      const offset = (page - 1) * limit
+      const { page, limit, offset } = parsePagination(request.query)
 
-      const search = typeof request.query.search === "string" ? request.query.search.trim() : ""
+      const search = cleanSearch(request.query.search)
       const genre = typeof request.query.genre === "string" ? request.query.genre.trim() : ""
       const format = typeof request.query.format === "string" ? request.query.format.trim() : ""
 
@@ -115,7 +114,7 @@ export function createBookRoutes({ pool, requireAdmin }) {
 
       if (search) {
         conditions.push("(b.title LIKE ? OR b.author LIKE ?)")
-        params.push(`%${search}%`, `%${search}%`)
+        params.push(likePattern(search), likePattern(search))
       }
       if (genre) {
         conditions.push("b.genre = ?")

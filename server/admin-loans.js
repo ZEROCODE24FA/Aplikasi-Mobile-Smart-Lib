@@ -18,6 +18,7 @@
 // =====================================================
 
 import express from "express"
+import { cleanSearch, likePattern, parsePagination } from "./sql-safety.js"
 import { addDays, daysDiff, todayString, toDateString } from "./date-utils.js"
 import { expireStalePickups, HOLDING_STATUSES_SQL, pickupCode } from "./pickups.js"
 
@@ -43,10 +44,8 @@ export function createLoanRoutes({ pool, requireAdmin }) {
   // --------------------------------------------------
   router.get("/loans", requireAdmin, async (request, response, next) => {
     try {
-      const page = Math.max(1, parseInt(request.query.page) || 1)
-      const limit = Math.min(50, Math.max(1, parseInt(request.query.limit) || 10))
-      const offset = (page - 1) * limit
-      const search = typeof request.query.search === "string" ? request.query.search.trim() : ""
+      const { page, limit, offset } = parsePagination(request.query)
+      const search = cleanSearch(request.query.search)
       const status = typeof request.query.status === "string" ? request.query.status.trim() : ""
       const today = todayString()
 
@@ -57,7 +56,7 @@ export function createLoanRoutes({ pool, requireAdmin }) {
 
       if (search) {
         conditions.push("(u.full_name LIKE ? OR u.email LIKE ? OR b.title LIKE ?)")
-        params.push(`%${search}%`, `%${search}%`, `%${search}%`)
+        params.push(likePattern(search), likePattern(search), likePattern(search))
       }
 
       // Filter status: "dipinjam", "dikembalikan", atau "terlambat" (khusus)
@@ -454,17 +453,15 @@ export function createLoanRoutes({ pool, requireAdmin }) {
   // --------------------------------------------------
   router.get("/users", requireAdmin, async (request, response, next) => {
     try {
-      const page = Math.max(1, parseInt(request.query.page) || 1)
-      const limit = Math.min(50, Math.max(1, parseInt(request.query.limit) || 10))
-      const offset = (page - 1) * limit
-      const search = typeof request.query.search === "string" ? request.query.search.trim() : ""
+      const { page, limit, offset } = parsePagination(request.query)
+      const search = cleanSearch(request.query.search)
 
       const conditions = []
       const params = []
 
       if (search) {
         conditions.push("(u.full_name LIKE ? OR u.email LIKE ? OR u.library_card LIKE ?)")
-        params.push(`%${search}%`, `%${search}%`, `%${search}%`)
+        params.push(likePattern(search), likePattern(search), likePattern(search))
       }
 
       const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""
