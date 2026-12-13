@@ -8,6 +8,7 @@ import 'auth_page.dart';
 import 'dashboard_page.dart';
 import 'reader_page.dart';
 import '../theme.dart';
+import '../services/location_service.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -27,6 +28,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     checkLogin();
+    WidgetsBinding.instance.addPostFrameCallback((_) => askLocation());
   }
 
   @override
@@ -43,6 +45,42 @@ class _HomePageState extends State<HomePage> {
       loggedIn = token != null;
       history = saved == null ? [] : List<String>.from(jsonDecode(saved));
     });
+  }
+
+  Future<void> askLocation() async {
+    final message = await saveCurrentLocation();
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<void> showLocation() async {
+    final text = await savedLocationText();
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Lokasi tersimpan'),
+        content: SelectableText(text),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await deleteLocation();
+              if (context.mounted) Navigator.pop(context);
+            },
+            child: const Text('Hapus'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              askLocation();
+            },
+            child: const Text('Perbarui'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> remember(String value) async {
@@ -143,6 +181,10 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const Text('SmartLib UNS'),
         actions: [
+          IconButton(
+            onPressed: showLocation,
+            icon: const Icon(Icons.location_on),
+          ),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: yellow),
             onPressed: openAccount,
