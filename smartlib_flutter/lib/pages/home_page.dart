@@ -7,6 +7,7 @@ import '../services/api.dart';
 import 'auth_page.dart';
 import 'dashboard_page.dart';
 import 'reader_page.dart';
+import '../theme.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -143,6 +144,7 @@ class _HomePageState extends State<HomePage> {
         title: const Text('SmartLib UNS'),
         actions: [
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: yellow),
             onPressed: openAccount,
             child: Text(loggedIn ? 'Akun saya' : 'Masuk'),
           ),
@@ -150,13 +152,30 @@ class _HomePageState extends State<HomePage> {
       ),
       body: Column(
         children: [
-          ListTile(
-            leading: Icon(
-              Icons.schedule,
-              color: status.open ? Colors.green : Colors.red,
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: const BoxDecoration(gradient: brandGradient),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Temukan bacaan berikutnya',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${status.detail} · $serviceHours',
+                  style: TextStyle(
+                    color: status.open ? yellow : Colors.white70,
+                  ),
+                ),
+              ],
             ),
-            title: Text(status.detail),
-            subtitle: const Text(serviceHours),
           ),
           TextField(
             controller: search,
@@ -251,14 +270,28 @@ class _HomePageState extends State<HomePage> {
                           ? const Center(child: Text('Buku tidak ditemukan.'))
                           : ListView.builder(
                               itemCount: list.length,
-                              itemBuilder: (context, i) => ListTile(
-                                leading: const Icon(Icons.book),
-                                title: Text(clean(list[i]['title'])),
-                                subtitle: Text(
-                                  '${list[i]['author']} · ${list[i]['type']}',
+                              itemBuilder: (context, i) => Card(
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 4,
                                 ),
-                                trailing: Text('★ ${list[i]['rating']}'),
-                                onTap: () => showBook(list[i]),
+                                child: ListTile(
+                                  leading: Container(
+                                    width: 40,
+                                    height: 56,
+                                    color: coverColor(list[i]['className']),
+                                    child: const Icon(
+                                      Icons.book,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  title: Text(clean(list[i]['title'])),
+                                  subtitle: Text(
+                                    '${list[i]['author']} · ${list[i]['type']}',
+                                  ),
+                                  trailing: Text('★ ${list[i]['rating']}'),
+                                  onTap: () => showBook(list[i]),
+                                ),
                               ),
                             ),
                     ),

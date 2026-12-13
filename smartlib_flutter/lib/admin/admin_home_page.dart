@@ -7,6 +7,7 @@ import 'loans_page.dart';
 import 'fines_page.dart';
 import 'users_page.dart';
 import 'logs_page.dart';
+import '../theme.dart';
 
 class AdminHomePage extends StatefulWidget {
   const AdminHomePage({super.key, required this.admin});
@@ -38,9 +39,12 @@ class _AdminHomePageState extends State<AdminHomePage> {
     drawer: Drawer(
       child: ListView(
         children: [
-          ListTile(
-            title: Text('${widget.admin['name']}'),
-            subtitle: Text('${widget.admin['email']}'),
+          DrawerHeader(
+            decoration: const BoxDecoration(gradient: brandGradient),
+            child: Text(
+              '${widget.admin['name']}\n${widget.admin['email']}',
+              style: const TextStyle(color: Colors.white, fontSize: 16),
+            ),
           ),
           for (final p in pages)
             ListTile(
