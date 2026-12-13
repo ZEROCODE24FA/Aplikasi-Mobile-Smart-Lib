@@ -30,7 +30,8 @@ class Api {
       method ?? (body == null ? 'GET' : 'POST'),
       Uri.parse('$baseUrl$path'),
     );
-    final token = await storage.read(key: 'token');
+    final tokenKey = path.startsWith('/api/admin') ? 'admin_token' : 'token';
+    final token = await storage.read(key: tokenKey);
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
@@ -41,8 +42,9 @@ class Api {
     );
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode >= 400) {
-      if (res.statusCode == 401 && path.startsWith('/api/user')) {
-        await storage.delete(key: 'token');
+      if ((res.statusCode == 401 || res.statusCode == 403) &&
+          (path.startsWith('/api/user') || path.startsWith('/api/admin'))) {
+        await storage.delete(key: tokenKey);
       }
       throw ApiException(
         data['message'] ?? 'Permintaan gagal.',
@@ -64,5 +66,24 @@ class Api {
       );
     }
     return res.bodyBytes;
+  }
+
+  static Future<void> uploadPdf(int bookId, Uint8List bytes) async {
+    final token = await storage.read(key: 'admin_token');
+    final res = await http
+        .put(
+          Uri.parse('$baseUrl/api/admin/books/$bookId/pdf'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/pdf',
+          },
+          body: bytes,
+        )
+        .timeout(const Duration(minutes: 2));
+    if (res.statusCode >= 400) {
+      throw ApiException(
+        jsonDecode(res.body)['message'] ?? 'Gagal mengunggah PDF.',
+      );
+    }
   }
 }
