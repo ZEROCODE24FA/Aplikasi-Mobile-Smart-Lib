@@ -7,6 +7,8 @@ import '../services/api.dart';
 import 'auth_page.dart';
 import 'dashboard_page.dart';
 import 'reader_page.dart';
+import '../theme.dart';
+import '../services/location_service.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -26,6 +28,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     checkLogin();
+    WidgetsBinding.instance.addPostFrameCallback((_) => askLocation());
   }
 
   @override
@@ -42,6 +45,42 @@ class _HomePageState extends State<HomePage> {
       loggedIn = token != null;
       history = saved == null ? [] : List<String>.from(jsonDecode(saved));
     });
+  }
+
+  Future<void> askLocation() async {
+    final message = await saveCurrentLocation();
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<void> showLocation() async {
+    final text = await savedLocationText();
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Lokasi tersimpan'),
+        content: SelectableText(text),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await deleteLocation();
+              if (context.mounted) Navigator.pop(context);
+            },
+            child: const Text('Hapus'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              askLocation();
+            },
+            child: const Text('Perbarui'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> remember(String value) async {
@@ -142,7 +181,12 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const Text('SmartLib UNS'),
         actions: [
+          IconButton(
+            onPressed: showLocation,
+            icon: const Icon(Icons.location_on),
+          ),
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: yellow),
             onPressed: openAccount,
             child: Text(loggedIn ? 'Akun saya' : 'Masuk'),
           ),
@@ -150,13 +194,30 @@ class _HomePageState extends State<HomePage> {
       ),
       body: Column(
         children: [
-          ListTile(
-            leading: Icon(
-              Icons.schedule,
-              color: status.open ? Colors.green : Colors.red,
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: const BoxDecoration(gradient: brandGradient),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Temukan bacaan berikutnya',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${status.detail} · $serviceHours',
+                  style: TextStyle(
+                    color: status.open ? yellow : Colors.white70,
+                  ),
+                ),
+              ],
             ),
-            title: Text(status.detail),
-            subtitle: const Text(serviceHours),
           ),
           TextField(
             controller: search,
@@ -251,14 +312,28 @@ class _HomePageState extends State<HomePage> {
                           ? const Center(child: Text('Buku tidak ditemukan.'))
                           : ListView.builder(
                               itemCount: list.length,
-                              itemBuilder: (context, i) => ListTile(
-                                leading: const Icon(Icons.book),
-                                title: Text(clean(list[i]['title'])),
-                                subtitle: Text(
-                                  '${list[i]['author']} · ${list[i]['type']}',
+                              itemBuilder: (context, i) => Card(
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 4,
                                 ),
-                                trailing: Text('★ ${list[i]['rating']}'),
-                                onTap: () => showBook(list[i]),
+                                child: ListTile(
+                                  leading: Container(
+                                    width: 40,
+                                    height: 56,
+                                    color: coverColor(list[i]['className']),
+                                    child: const Icon(
+                                      Icons.book,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  title: Text(clean(list[i]['title'])),
+                                  subtitle: Text(
+                                    '${list[i]['author']} · ${list[i]['type']}',
+                                  ),
+                                  trailing: Text('★ ${list[i]['rating']}'),
+                                  onTap: () => showBook(list[i]),
+                                ),
                               ),
                             ),
                     ),
