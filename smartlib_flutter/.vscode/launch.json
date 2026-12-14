@@ -1,0 +1,18 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "SmartLib Web",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "chrome",
+      "toolArgs": ["--web-port", "8080", "--dart-define=6LdHFkMuAAAAAB3QgjwGsGcOKMhGsy15s-g0pEk1"]
+    },
+    {
+      "name": "SmartLib Android",
+      "request": "launch",
+      "type": "dart",
+      "toolArgs": ["--dart-define=6LdHFkMuAAAAAB3QgjwGsGcOKMhGsy15s-g0pEk1"]
+    }
+  ]
+}
